@@ -40,6 +40,14 @@ export async function listMemories(db: SQLiteDatabase) {
   );
 }
 
+/** Daha önce kullanılmış tüm etiket ya da kişi adları, alfabetik. Formdaki öneriler için. */
+export async function listNames(db: SQLiteDatabase, table: 'tags' | 'people') {
+  const rows = await db.getAllAsync<{ name: string }>(
+    `SELECT name FROM ${table} ORDER BY name COLLATE NOCASE`,
+  );
+  return rows.map((row) => row.name);
+}
+
 /**
  * Yeni bir anıyı fotoğrafları, etiketleri ve kişileriyle birlikte kaydeder.
  * Hepsi tek bir transaction içinde: bir yerde hata olursa hiçbiri kaydedilmez.

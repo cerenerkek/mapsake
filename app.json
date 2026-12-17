@@ -46,7 +46,8 @@
           "cameraPermission": "Mapsake, anılarına fotoğraf çekebilmen için kamerayı kullanır.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker"
     ],
     "experiments": {
       "typedRoutes": true,
