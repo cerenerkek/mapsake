@@ -1,56 +1,48 @@
-# Welcome to your Expo app 👋
+# Mapsake 📍
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+**Anıların, haritada.**
 
-## Get started
+Mapsake, yaşadığın anları yerleriyle birlikte saklayan bir mobil uygulama. Bir fotoğraf ve birkaç cümle eklersin, anı haritada bir iğne olur. Zamanla bu harita senin hayatının haritasına dönüşür.
 
-1. Install dependencies
+> 🚧 Proje geliştirme aşamasında. Kurulum dosyası (APK), iPhone talimatı ve bilinen eksikler proje sonunda bu dosyaya eklenecek.
 
-   ```bash
-   npm install
-   ```
+## Planlanan özellikler
 
-2. Start the app
+- Anı ekleme: fotoğraf çek ya da galeriden birden fazla seç; başlık, not, tarih
+- Otomatik konum (fotoğrafın EXIF bilgisi ya da telefon), iğneyi sürükleyerek düzeltme
+- Harita: kümelenen iğneler, dokununca önizleme
+- Zaman çizelgesi, anı detayı, düzenleme ve silme
+- İnternetsiz ekleme; bağlantı gelince otomatik bulut yedeği
+- Etiket, kişi ve duyguya göre filtre ve arama
 
-   ```bash
-   npx expo start
-   ```
+## Kullanılan teknolojiler
 
-In the output, you'll find options to open the app in a
+| Katman | Teknoloji |
+|---|---|
+| Mobil | React Native, Expo (SDK 58), TypeScript, Expo Router |
+| Telefondaki veri | SQLite (`expo-sqlite`) |
+| Bulut | Supabase (giriş, veritabanı, dosya deposu) |
+| Derleme | EAS Build |
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+## Geliştirme ortamında çalıştırma
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+Gerekenler: Node.js (LTS) ve telefonda **Expo Go** uygulaması.
 
 ```bash
-npm run reset-project
+npm install
+npx expo start
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Terminalde çıkan QR kodu telefonun kamerasıyla (iPhone) ya da Expo Go ile (Android) okut. Telefon ve bilgisayar aynı Wi-Fi ağında olmalı; olmuyorsa `npx expo start --tunnel` kullan.
 
-### Other setup steps
+## Klasör yapısı
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+```
+src/
+├─ app/          Ekranlar (Expo Router: her dosya bir ekran)
+├─ components/   Tekrar kullanılan arayüz parçaları
+├─ db/           Telefondaki SQLite veritabanı
+├─ services/     Konum, EXIF, Supabase, yapay zekâ yardımcıları
+├─ sync/         Bulut senkron motoru
+└─ theme/        Renkler ve yazı boyutları
+```
