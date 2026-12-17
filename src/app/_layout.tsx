@@ -1,15 +1,19 @@
 import { Stack } from 'expo-router';
+import { SQLiteProvider } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 
+import { migrateDbIfNeeded } from '@/db/migrations';
 import { colors } from '@/theme';
 
 // Kök düzen (root layout): uygulama açılınca ilk çalışan dosya.
-// Bir Stack: ekranlar kart gibi üst üste açılır.
-//  - "(tabs)": alttaki sekme çubuğunun olduğu ana bölüm
-//  - "memory/new": sekmelerin üstüne alttan kayarak açılan "Yeni anı" ekranı
+//  - SQLiteProvider: telefondaki "mapsake.db" veritabanını açar, onInit ile şemayı günceller.
+//    İçindeki her ekran useSQLiteContext() ile veritabanına ulaşabilir.
+//  - Stack: ekranlar kart gibi üst üste açılır.
+//      "(tabs)": alttaki sekme çubuğunun olduğu ana bölüm
+//      "memory/new": sekmelerin üstüne alttan kayarak açılan "Yeni anı" ekranı
 export default function RootLayout() {
   return (
-    <>
+    <SQLiteProvider databaseName="mapsake.db" onInit={migrateDbIfNeeded}>
       <StatusBar style="dark" />
       <Stack
         screenOptions={{
@@ -19,6 +23,6 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="memory/new" options={{ presentation: 'modal' }} />
       </Stack>
-    </>
+    </SQLiteProvider>
   );
 }
