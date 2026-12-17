@@ -19,7 +19,10 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.cerenerkek.mapsake"
+      "package": "com.cerenerkek.mapsake",
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
     },
     "web": {
       "output": "server",
@@ -35,7 +38,15 @@
           "imageWidth": 76
         }
       ],
-      "expo-sqlite"
+      "expo-sqlite",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Mapsake, anılarına galerinden fotoğraf ekleyebilmen için fotoğraflarına erişir.",
+          "cameraPermission": "Mapsake, anılarına fotoğraf çekebilmen için kamerayı kullanır.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

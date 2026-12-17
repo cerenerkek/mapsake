@@ -37,7 +37,7 @@ export type Memory = {
 export type Photo = {
   id: string;
   memory_id: string;
-  local_uri: string; // telefondaki kalıcı dosya yolu
+  local_uri: string; // belgeler klasörüne göre göreli yol (ör. "photos/3f2a.jpg"); tam adres için photoFileUri()
   remote_path: string | null; // buluttaki yolu (Gün 7)
   width: number | null;
   height: number | null;
