@@ -92,6 +92,16 @@ export async function persistPhoto(tempUri: string): Promise<string> {
   return relativePath;
 }
 
+/** Kalıcı klasördeki bir fotoğrafı siler (kaydetme yarıda kalırsa sahipsiz dosya bırakmamak için). */
+export function deletePersistedPhoto(relativePath: string) {
+  try {
+    const file = new File(Paths.document, relativePath);
+    if (file.exists) file.delete();
+  } catch (error) {
+    console.warn('[fotoğraf silinemedi]', relativePath, error);
+  }
+}
+
 /** Veritabanındaki göreli yoldan, ekranda gösterilebilecek tam dosya adresini üretir. */
 export function photoFileUri(relativePath: string) {
   return new File(Paths.document, relativePath).uri;

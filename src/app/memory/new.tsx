@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import {
@@ -22,10 +22,17 @@ import { ChipInput } from '@/components/form/ChipInput';
 import { DateField } from '@/components/form/DateField';
 import { EmotionPicker } from '@/components/form/EmotionPicker';
 import { FormField } from '@/components/form/FormField';
-import { listNames } from '@/db/memories';
+import { createMemory, listNames } from '@/db/memories';
 import { EMOTIONS, type Emotion } from '@/db/types';
 import { exifTakenAt } from '@/services/exif';
-import { MAX_PHOTOS, pickFromGallery, takePhoto, type PickedPhoto } from '@/services/photos';
+import {
+  deletePersistedPhoto,
+  MAX_PHOTOS,
+  persistPhoto,
+  pickFromGallery,
+  takePhoto,
+  type PickedPhoto,
+} from '@/services/photos';
 import { colors, fontSize, radius, spacing } from '@/theme';
 
 const TITLE_MAX = 80;
@@ -42,7 +49,7 @@ function dateFromPhotos(photos: PickedPhoto[]) {
 }
 
 // ➕ Yeni anı ekranı. Sekmelerin üstüne alttan kayarak açılır (modal).
-// Bölüm 8: fotoğraflar. Bölüm 9: form. Bölüm 10: veritabanına kaydetme.
+// Fotoğraflar (Bölüm 8), form (Bölüm 9) ve kaydetme (Bölüm 10).
 export default function NewMemoryScreen() {
   const db = useSQLiteContext();
 
@@ -61,6 +68,7 @@ export default function NewMemoryScreen() {
   const [people, setPeople] = useState<string[]>([]);
   const [errors, setErrors] = useState<FormErrors>({});
   const [showDetails, setShowDetails] = useState(false); // "Daha fazla ayrıntı" açık mı
+  const [saving, setSaving] = useState(false); // kaydetme sürüyor mu
 
   // Kapalıyken neler doldurulduğunu tek satırda göster: "😊 · 2 etiket · 1 kişi"
   const detailsSummary = [
@@ -148,34 +156,70 @@ export default function NewMemoryScreen() {
     return found;
   }
 
-  function handleSave() {
+  async function handleSave() {
+    if (saving) return; // çift dokunuşta iki kez kaydetme
     const found = validate();
     setErrors(found);
     if (Object.keys(found).length > 0) return;
 
-    // Bölüm 10'da burada veritabanına kaydedeceğiz. Şimdilik formun doğru toplandığını gösteriyoruz.
-    console.log('[form]', {
-      title: title.trim(),
-      note: note.trim() || null,
-      happenedAt: happenedAt.toISOString(),
-      dateSource: dateHint,
-      emotion,
-      tags,
-      people,
-      photos: photos.length,
-    });
-    Alert.alert('Form hazır ✓', 'Kaydetme Bölüm 10’da eklenecek. Bilgilerin özeti terminale yazıldı.');
+    setSaving(true);
+    const copied: string[] = []; // hata olursa geri silinecek dosyalar
+    try {
+      // 1) Fotoğrafları geçici klasörden kalıcı klasöre kopyala
+      for (const photo of photos) {
+        copied.push(await persistPhoto(photo.uri));
+      }
+
+      // 2) Anıyı, fotoğrafları, etiketleri ve kişileri tek transaction'da veritabanına yaz
+      const id = await createMemory(db, {
+        title,
+        note,
+        happenedAt,
+        emotion,
+        tags,
+        people,
+        photos: photos.map((photo, index) => ({
+          localUri: copied[index],
+          width: photo.width || null,
+          height: photo.height || null,
+          takenAt: exifTakenAt(photo.exif),
+        })),
+      });
+      console.log(`[kaydedildi] ${id} · ${photos.length} fotoğraf`);
+
+      // 3) Ekranı kapat ve Zaman sekmesine geç
+      router.back();
+      router.navigate('/timeline');
+    } catch (error) {
+      // Yarım kalan kayıt dosya bırakmasın; form açık kalsın ki kullanıcı tekrar deneyebilsin
+      copied.forEach(deletePersistedPhoto);
+      setSaving(false);
+      showError('Anı kaydedilemedi', error);
+    }
   }
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      {/* Kaydederken modal aşağı kaydırılarak kapatılamasın */}
+      <Stack.Screen options={{ gestureEnabled: !saving }} />
+
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={12} style={styles.headerSide}>
-          <Text style={styles.headerLink}>Vazgeç</Text>
+        <Pressable
+          onPress={() => router.back()}
+          disabled={saving}
+          hitSlop={12}
+          style={styles.headerSide}>
+          <Text style={[styles.headerLink, saving && styles.headerDisabled]}>Vazgeç</Text>
         </Pressable>
         <Text style={styles.title}>Yeni anı</Text>
-        <Pressable onPress={handleSave} hitSlop={12} style={[styles.headerSide, styles.headerRight]}>
-          <Text style={[styles.headerLink, styles.headerSave]}>Kaydet</Text>
+        <Pressable
+          onPress={handleSave}
+          disabled={saving}
+          hitSlop={12}
+          style={[styles.headerSide, styles.headerRight]}>
+          <Text style={[styles.headerLink, styles.headerSave, saving && styles.headerDisabled]}>
+            Kaydet
+          </Text>
         </Pressable>
       </View>
 
@@ -307,10 +351,10 @@ export default function NewMemoryScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {busy && (
+      {(busy || saving) && (
         <View style={styles.busyOverlay}>
           <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={styles.busyText}>Fotoğraflar hazırlanıyor…</Text>
+          <Text style={styles.busyText}>{saving ? 'Kaydediliyor…' : 'Fotoğraflar hazırlanıyor…'}</Text>
         </View>
       )}
     </SafeAreaView>
@@ -373,6 +417,9 @@ const styles = StyleSheet.create({
   },
   headerSave: {
     fontWeight: '700',
+  },
+  headerDisabled: {
+    opacity: 0.4,
   },
   title: {
     fontSize: fontSize.body,

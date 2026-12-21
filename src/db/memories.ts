@@ -40,6 +40,24 @@ export async function listMemories(db: SQLiteDatabase) {
   );
 }
 
+/** Listede gösterilecek anı: kapak fotoğrafının göreli yolu ve fotoğraf sayısıyla birlikte. */
+export type MemoryListItem = Memory & {
+  cover_path: string | null;
+  photo_count: number;
+};
+
+/** Silinmemiş anılar kapak fotoğrafı ve fotoğraf sayısıyla, en yeni tarih en üstte. */
+export async function listMemoriesWithCover(db: SQLiteDatabase) {
+  return db.getAllAsync<MemoryListItem>(
+    `SELECT m.*,
+       (SELECT p.local_uri FROM photos p WHERE p.memory_id = m.id ORDER BY p.sort_order LIMIT 1) AS cover_path,
+       (SELECT COUNT(*) FROM photos p WHERE p.memory_id = m.id) AS photo_count
+     FROM memories m
+     WHERE m.deleted_at IS NULL
+     ORDER BY m.happened_at DESC`,
+  );
+}
+
 /** Daha önce kullanılmış tüm etiket ya da kişi adları, alfabetik. Formdaki öneriler için. */
 export async function listNames(db: SQLiteDatabase, table: 'tags' | 'people') {
   const rows = await db.getAllAsync<{ name: string }>(
