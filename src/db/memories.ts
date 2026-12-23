@@ -4,6 +4,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import type { Emotion, LocationSource, Memory, Photo } from './types';
 
 // Anılarla ilgili hazır sorgular. Ekranlar SQL yazmak yerine bu fonksiyonları çağırır.
+// `ownerId`: giriş yapan hesap (useOwnerId()). Herkes yalnızca kendi anılarını okur.
 
 /** Yeni anı oluştururken formdan gelen bilgiler. */
 export type NewMemoryInput = {
@@ -28,18 +29,12 @@ export type NewMemoryInput = {
 };
 
 /** Silinmemiş anıların sayısı. */
-export async function countMemories(db: SQLiteDatabase) {
+export async function countMemories(db: SQLiteDatabase, ownerId: string) {
   const row = await db.getFirstAsync<{ count: number }>(
-    'SELECT COUNT(*) AS count FROM memories WHERE deleted_at IS NULL',
+    'SELECT COUNT(*) AS count FROM memories WHERE user_id = ? AND deleted_at IS NULL',
+    ownerId,
   );
   return row?.count ?? 0;
-}
-
-/** Silinmemiş anılar, en yeni tarih en üstte. */
-export async function listMemories(db: SQLiteDatabase) {
-  return db.getAllAsync<Memory>(
-    'SELECT * FROM memories WHERE deleted_at IS NULL ORDER BY happened_at DESC',
-  );
 }
 
 /** Listede gösterilecek anı: kapak fotoğrafının göreli yolu ve fotoğraf sayısıyla birlikte. */
@@ -49,14 +44,15 @@ export type MemoryListItem = Memory & {
 };
 
 /** Silinmemiş anılar kapak fotoğrafı ve fotoğraf sayısıyla, en yeni tarih en üstte. */
-export async function listMemoriesWithCover(db: SQLiteDatabase) {
+export async function listMemoriesWithCover(db: SQLiteDatabase, ownerId: string) {
   return db.getAllAsync<MemoryListItem>(
     `SELECT m.*,
        (SELECT p.local_uri FROM photos p WHERE p.memory_id = m.id ORDER BY p.sort_order LIMIT 1) AS cover_path,
        (SELECT COUNT(*) FROM photos p WHERE p.memory_id = m.id) AS photo_count
      FROM memories m
-     WHERE m.deleted_at IS NULL
+     WHERE m.user_id = ? AND m.deleted_at IS NULL
      ORDER BY m.happened_at DESC`,
+    ownerId,
   );
 }
 
@@ -68,10 +64,15 @@ export type MemoryDetail = Memory & {
 };
 
 /** Tek bir anıyı bütün ayrıntılarıyla okur. Yoksa ya da silinmişse null. */
-export async function getMemory(db: SQLiteDatabase, id: string): Promise<MemoryDetail | null> {
+export async function getMemory(
+  db: SQLiteDatabase,
+  ownerId: string,
+  id: string,
+): Promise<MemoryDetail | null> {
   const memory = await db.getFirstAsync<Memory>(
-    'SELECT * FROM memories WHERE id = ? AND deleted_at IS NULL',
+    'SELECT * FROM memories WHERE id = ? AND user_id = ? AND deleted_at IS NULL',
     id,
+    ownerId,
   );
   if (!memory) return null;
 
@@ -96,12 +97,31 @@ export async function getMemory(db: SQLiteDatabase, id: string): Promise<MemoryD
   };
 }
 
-/** Daha önce kullanılmış tüm etiket ya da kişi adları, alfabetik. Formdaki öneriler için. */
-export async function listNames(db: SQLiteDatabase, table: 'tags' | 'people') {
+/** Bu hesabın anılarında kullanılmış etiket ya da kişi adları, alfabetik. Formdaki öneriler için. */
+export async function listNames(db: SQLiteDatabase, ownerId: string, table: 'tags' | 'people') {
+  const [link, column] = table === 'tags' ? ['memory_tags', 'tag_id'] : ['memory_people', 'person_id'];
   const rows = await db.getAllAsync<{ name: string }>(
-    `SELECT name FROM ${table} ORDER BY name COLLATE NOCASE`,
+    `SELECT DISTINCT n.name FROM ${table} n
+     JOIN ${link} l ON l.${column} = n.id
+     JOIN memories m ON m.id = l.memory_id
+     WHERE m.user_id = ? AND m.deleted_at IS NULL
+     ORDER BY n.name COLLATE NOCASE`,
+    ownerId,
   );
   return rows.map((row) => row.name);
+}
+
+/** Hesaplar gelmeden önce eklenmiş, henüz kimseye ait olmayan anıların sayısı. */
+export async function countUnowned(db: SQLiteDatabase) {
+  const row = await db.getFirstAsync<{ count: number }>(
+    'SELECT COUNT(*) AS count FROM memories WHERE user_id IS NULL AND deleted_at IS NULL',
+  );
+  return row?.count ?? 0;
+}
+
+/** Sahipsiz anıları bu hesaba ekler. Sonrasında başka hesaplar onları göremez. */
+export async function claimUnowned(db: SQLiteDatabase, ownerId: string) {
+  await db.runAsync('UPDATE memories SET user_id = ? WHERE user_id IS NULL', ownerId);
 }
 
 /**
@@ -109,17 +129,18 @@ export async function listNames(db: SQLiteDatabase, table: 'tags' | 'people') {
  * Hepsi tek bir transaction içinde: bir yerde hata olursa hiçbiri kaydedilmez.
  * Yeni anının id'sini döndürür.
  */
-export async function createMemory(db: SQLiteDatabase, input: NewMemoryInput) {
+export async function createMemory(db: SQLiteDatabase, ownerId: string, input: NewMemoryInput) {
   const id = randomUUID();
   const now = new Date().toISOString();
 
   await db.withTransactionAsync(async () => {
     await db.runAsync(
       `INSERT INTO memories
-        (id, title, note, happened_at, latitude, longitude, place_name, location_source, emotion,
+        (id, user_id, title, note, happened_at, latitude, longitude, place_name, location_source, emotion,
          created_at, updated_at, sync_status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
       id,
+      ownerId,
       input.title.trim(),
       input.note?.trim() || null,
       input.happenedAt.toISOString(),

@@ -33,6 +33,8 @@ npm install
 npx expo start
 ```
 
+Bulut özellikleri için: Supabase'de bir proje aç, `supabase/migrations/` içindeki SQL dosyalarını sırayla SQL Editor'da çalıştır, `.env.example` dosyasını `.env.local` adıyla kopyalayıp projenin URL ve publishable key bilgisini yaz. Bu dosya olmadan uygulama yalnızca telefondaki verilerle çalışır.
+
 Terminalde çıkan QR kodu telefonun kamerasıyla (iPhone) ya da Expo Go ile (Android) okut. Telefon ve bilgisayar aynı Wi-Fi ağında olmalı; olmuyorsa `npx expo start --tunnel` kullan.
 
 ## Klasör yapısı

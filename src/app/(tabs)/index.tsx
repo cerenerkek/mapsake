@@ -9,7 +9,9 @@ import { EmptyState } from '@/components/EmptyState';
 import { buildIndex, isCluster, queryFor } from '@/components/map/clusters';
 import { MemoryPreview } from '@/components/map/MemoryPreview';
 import { PhotoMarker } from '@/components/map/PhotoMarker';
+import { onMemoriesChanged } from '@/db/changes';
 import { listMemoriesWithCover, type MemoryListItem } from '@/db/memories';
+import { useOwnerId } from '@/services/auth';
 import { colors, fontSize, radius, spacing } from '@/theme';
 
 type Located = MemoryListItem & { latitude: number; longitude: number };
@@ -27,6 +29,7 @@ const SAME_PLACE = 0.0005;
 // Pine dokununca altta önizleme kartı açılır; kümeye dokununca harita o bölgeye yakınlaşır.
 export default function MapScreen() {
   const db = useSQLiteContext();
+  const ownerId = useOwnerId();
   const mapRef = useRef<MapView>(null);
   const [memories, setMemories] = useState<MemoryListItem[] | null>(null);
   const [mapReady, setMapReady] = useState(false);
@@ -38,15 +41,19 @@ export default function MapScreen() {
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      listMemoriesWithCover(db)
-        .then((rows) => {
-          if (active) setMemories(rows);
-        })
-        .catch((error) => console.error('[harita]', error));
+      const read = () =>
+        listMemoriesWithCover(db, ownerId)
+          .then((rows) => {
+            if (active) setMemories(rows);
+          })
+          .catch((error) => console.error('[harita]', error));
+      read();
+      const stopListening = onMemoriesChanged(read);
       return () => {
         active = false;
+        stopListening();
       };
-    }, [db]),
+    }, [db, ownerId]),
   );
 
   const located = useMemo(() => (memories ?? []).filter(hasLocation), [memories]);

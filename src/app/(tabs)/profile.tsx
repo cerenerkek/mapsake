@@ -1,57 +1,91 @@
-import { useFocusEffect } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { EmptyState } from '@/components/EmptyState';
+import { ProfileHeader } from '@/components/ProfileHeader';
+import { onMemoriesChanged } from '@/db/changes';
 import { countMemories } from '@/db/memories';
-import { getSchemaVersion } from '@/db/migrations';
-import { colors, fontSize, spacing } from '@/theme';
+import { signOut, useAuth, useOwnerId } from '@/services/auth';
+import { colors, fontSize, radius, spacing } from '@/theme';
 
-// 👤 Profil sekmesi. Gün 6'da giriş ve bulut yedeği gelecek.
+// 👤 Ben sekmesi: profil fotoğrafı, kullanıcı adı, çıkış ve Anılarım kartı.
 export default function ProfileScreen() {
   const db = useSQLiteContext();
-  const [dbInfo, setDbInfo] = useState<{ version: number; count: number } | null>(null);
+  const { user } = useAuth();
+  const ownerId = useOwnerId();
+  const [count, setCount] = useState<number | null>(null);
 
-  // Sekmeye her gelindiğinde veritabanı bilgisini yeniden oku (yeni anı eklenmiş olabilir).
+  // Sekmeye her gelindiğinde sayıyı yeniden oku (yeni anı eklenmiş olabilir)
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      Promise.all([getSchemaVersion(db), countMemories(db)]).then(([version, count]) => {
-        if (active) setDbInfo({ version, count });
-      });
+      const read = () =>
+        countMemories(db, ownerId)
+          .then((value) => {
+            if (active) setCount(value);
+          })
+          .catch((error) => console.error('[ben]', error));
+      read();
+      const stopListening = onMemoriesChanged(read);
       return () => {
         active = false;
+        stopListening();
       };
-    }, [db]),
+    }, [db, ownerId]),
   );
 
+  function handleSignOut() {
+    Alert.alert('Çıkış yapılsın mı?', 'Anıların silinmez; tekrar giriş yapınca yine burada olur.', [
+      { text: 'Vazgeç', style: 'cancel' },
+      {
+        text: 'Çıkış yap',
+        style: 'destructive',
+        onPress: () =>
+          signOut().catch((error) =>
+            Alert.alert('Çıkış yapılamadı', error instanceof Error ? error.message : String(error)),
+          ),
+      },
+    ]);
+  }
+
   return (
-    <View style={styles.container}>
-      <EmptyState
-        icon="person-outline"
-        title="Profil"
-        description="Giriş ve bulut yedeği burada olacak."
-      />
-      {/* Geliştirici bilgisi: veritabanının çalıştığını görmek için */}
-      <Text style={styles.devInfo}>
-        {dbInfo
-          ? `🗄 Veritabanı hazır · şema v${dbInfo.version} · ${dbInfo.count} anı`
-          : '🗄 Veritabanı açılıyor…'}
-      </Text>
-    </View>
+    <SafeAreaView style={styles.container} edges={['top']}>
+      {user && <ProfileHeader key={user.id} user={user} onSignOut={handleSignOut} />}
+
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => router.navigate('/timeline')}
+        style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
+        <Ionicons name="images-outline" size={24} color={colors.primary} />
+        <Text style={styles.cardTitle}>Anılarım</Text>
+        <Text style={styles.count}>{count ?? '…'}</Text>
+        <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+      </Pressable>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    paddingHorizontal: spacing.md,
+    gap: spacing.lg,
     backgroundColor: colors.background,
   },
-  devInfo: {
-    textAlign: 'center',
-    fontSize: fontSize.caption,
-    color: colors.textMuted,
-    paddingBottom: spacing.md,
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
+  cardTitle: { flex: 1, fontSize: fontSize.body, fontWeight: '600', color: colors.text },
+  count: { fontSize: fontSize.title, fontWeight: '300', color: colors.text },
+  pressed: { opacity: 0.6 },
 });

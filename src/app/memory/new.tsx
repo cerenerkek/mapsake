@@ -26,6 +26,7 @@ import { LocationField, locationHint, type LocationStatus } from '@/components/f
 import { createMemory, getMemory, listNames, updateMemory } from '@/db/memories';
 import { EMOTIONS, type Emotion } from '@/db/types';
 import { exifTakenAt } from '@/services/exif';
+import { useOwnerId } from '@/services/auth';
 import { findLocation, type FindLocationResult, type MemoryLocation } from '@/services/location';
 import { pickLocation } from '@/services/locationPicker';
 import {
@@ -57,6 +58,7 @@ function dateFromPhotos(photos: PickedPhoto[]) {
 // Aynı ekran düzenleme için de kullanılır: /memory/edit/<id> adresi bu dosyayı açar ve `id` gelir.
 export default function NewMemoryScreen() {
   const db = useSQLiteContext();
+  const ownerId = useOwnerId();
   const { id: editId } = useLocalSearchParams<{ id?: string }>();
   const isEdit = !!editId;
 
@@ -133,7 +135,7 @@ export default function NewMemoryScreen() {
   useEffect(() => {
     if (!editId) return;
     let cancelled = false;
-    getMemory(db, editId)
+    getMemory(db, ownerId, editId)
       .then((memory) => {
         if (cancelled) return;
         if (!memory) {
@@ -174,15 +176,15 @@ export default function NewMemoryScreen() {
     return () => {
       cancelled = true;
     };
-  }, [db, editId]);
+  }, [db, ownerId, editId]);
 
   // --- Öneriler: daha önce kullanılmış etiket ve kişi adları ---
   const [tagSuggestions, setTagSuggestions] = useState<string[]>([]);
   const [peopleSuggestions, setPeopleSuggestions] = useState<string[]>([]);
   useEffect(() => {
-    listNames(db, 'tags').then(setTagSuggestions);
-    listNames(db, 'people').then(setPeopleSuggestions);
-  }, [db]);
+    listNames(db, ownerId, 'tags').then(setTagSuggestions);
+    listNames(db, ownerId, 'people').then(setPeopleSuggestions);
+  }, [db, ownerId]);
 
   // Tarih: elle seçildiyse o; değilse fotoğraftan; o da yoksa ekranın açıldığı an.
   // Elle seçim, sonradan fotoğraf eklense bile korunur.
@@ -318,7 +320,7 @@ export default function NewMemoryScreen() {
         return;
       }
 
-      const id = await createMemory(db, input);
+      const id = await createMemory(db, ownerId, input);
       console.log(`[kaydedildi] ${id} · ${photos.length} fotoğraf`);
 
       // 3) Ekranı kapat ve Zaman sekmesine geç

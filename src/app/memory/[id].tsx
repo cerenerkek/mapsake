@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatDateTime } from '@/components/form/DateField';
 import { deleteMemory, getMemory, type MemoryDetail } from '@/db/memories';
 import { EMOTIONS } from '@/db/types';
+import { useOwnerId } from '@/services/auth';
 import { deletePersistedPhoto, photoFileUri } from '@/services/photos';
 import { colors, fontSize, radius, spacing } from '@/theme';
 
@@ -28,6 +29,7 @@ import { colors, fontSize, radius, spacing } from '@/theme';
 export default function MemoryDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const db = useSQLiteContext();
+  const ownerId = useOwnerId();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [memory, setMemory] = useState<MemoryDetail | null | undefined>(undefined); // undefined = yükleniyor
@@ -37,7 +39,7 @@ export default function MemoryDetailScreen() {
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      getMemory(db, id)
+      getMemory(db, ownerId, id)
         .then((row) => {
           if (active) setMemory(row);
         })
@@ -48,7 +50,7 @@ export default function MemoryDetailScreen() {
       return () => {
         active = false;
       };
-    }, [db, id]),
+    }, [db, ownerId, id]),
   );
 
   const backButton = (

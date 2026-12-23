@@ -32,6 +32,7 @@ export type Memory = {
   updated_at: string;
   deleted_at: string | null; // dolu ise anı silinmiş sayılır (yumuşak silme)
   sync_status: SyncStatus;
+  user_id: string | null; // anının sahibi olan hesap; NULL = henüz bir hesaba eklenmemiş
 };
 
 export type Photo = {

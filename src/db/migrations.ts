@@ -58,6 +58,13 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (memory_id, person_id)
   );
   `,
+
+  // v2: her anının bir sahibi var. Aynı telefonda farklı hesaplar birbirinin anılarını görmesin.
+  // Bu sürümden önce eklenen anıların sahibi boş (NULL) kalır; giriş yapan kişiye sorularak bir hesaba eklenir.
+  `
+  ALTER TABLE memories ADD COLUMN user_id TEXT;
+  CREATE INDEX idx_memories_user_id ON memories (user_id, happened_at);
+  `,
 ];
 
 /** Koddaki en yeni şema sürümü. */

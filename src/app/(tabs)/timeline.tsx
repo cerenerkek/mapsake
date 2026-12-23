@@ -6,7 +6,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { EmptyState } from '@/components/EmptyState';
 import { MemoryRow } from '@/components/MemoryRow';
+import { onMemoriesChanged } from '@/db/changes';
 import { listMemoriesWithCover, type MemoryListItem } from '@/db/memories';
+import { useOwnerId } from '@/services/auth';
 import { colors, fontSize, spacing } from '@/theme';
 
 // 📅 Zaman sekmesi: anılar tarih sırasıyla, en yeni en üstte.
@@ -30,21 +32,26 @@ function groupByMonth(memories: MemoryListItem[]): Section[] {
 }
 export default function TimelineScreen() {
   const db = useSQLiteContext();
+  const ownerId = useOwnerId();
   const [memories, setMemories] = useState<MemoryListItem[] | null>(null);
 
   // Sekmeye her gelindiğinde listeyi yeniden oku (yeni anı eklenmiş olabilir)
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      listMemoriesWithCover(db)
-        .then((rows) => {
-          if (active) setMemories(rows);
-        })
-        .catch((error) => console.error('[zaman listesi]', error));
+      const read = () =>
+        listMemoriesWithCover(db, ownerId)
+          .then((rows) => {
+            if (active) setMemories(rows);
+          })
+          .catch((error) => console.error('[zaman listesi]', error));
+      read();
+      const stopListening = onMemoriesChanged(read);
       return () => {
         active = false;
+        stopListening();
       };
-    }, [db]),
+    }, [db, ownerId]),
   );
 
   if (memories !== null && memories.length === 0) {
