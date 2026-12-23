@@ -13,6 +13,11 @@ export type PickedPhoto = {
   width: number;
   height: number;
   exif: Record<string, unknown> | null;
+  /** Galerideki kaydın kimliği (yalnızca galeriden seçilenlerde). Konumu buradan okuyacağız. */
+  assetId: string | null;
+  /** Düzenlemede: zaten kayıtlı fotoğrafın veritabanı id'si ve göreli yolu. Yeni fotoğraflarda yok. */
+  savedId?: string;
+  savedPath?: string;
 };
 
 export type TakePhotoResult =
@@ -33,6 +38,7 @@ function toPickedPhoto(asset: ImagePicker.ImagePickerAsset): PickedPhoto {
     width: asset.width,
     height: asset.height,
     exif: asset.exif ?? null,
+    assetId: asset.assetId ?? null,
   };
 }
 

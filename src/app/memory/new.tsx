@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router, Stack } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import {
@@ -22,13 +22,17 @@ import { ChipInput } from '@/components/form/ChipInput';
 import { DateField } from '@/components/form/DateField';
 import { EmotionPicker } from '@/components/form/EmotionPicker';
 import { FormField } from '@/components/form/FormField';
-import { createMemory, listNames } from '@/db/memories';
+import { LocationField, locationHint, type LocationStatus } from '@/components/form/LocationField';
+import { createMemory, getMemory, listNames, updateMemory } from '@/db/memories';
 import { EMOTIONS, type Emotion } from '@/db/types';
 import { exifTakenAt } from '@/services/exif';
+import { findLocation, type FindLocationResult, type MemoryLocation } from '@/services/location';
+import { pickLocation } from '@/services/locationPicker';
 import {
   deletePersistedPhoto,
   MAX_PHOTOS,
   persistPhoto,
+  photoFileUri,
   pickFromGallery,
   takePhoto,
   type PickedPhoto,
@@ -49,9 +53,12 @@ function dateFromPhotos(photos: PickedPhoto[]) {
 }
 
 // ➕ Yeni anı ekranı. Sekmelerin üstüne alttan kayarak açılır (modal).
-// Fotoğraflar (Bölüm 8), form (Bölüm 9) ve kaydetme (Bölüm 10).
+// Fotoğraflar (Bölüm 8), form (Bölüm 9), kaydetme (Bölüm 10), konum (Bölüm 11-12).
+// Aynı ekran düzenleme için de kullanılır: /memory/edit/<id> adresi bu dosyayı açar ve `id` gelir.
 export default function NewMemoryScreen() {
   const db = useSQLiteContext();
+  const { id: editId } = useLocalSearchParams<{ id?: string }>();
+  const isEdit = !!editId;
 
   // --- Fotoğraflar ---
   const [photos, setPhotos] = useState<PickedPhoto[]>([]);
@@ -69,6 +76,49 @@ export default function NewMemoryScreen() {
   const [errors, setErrors] = useState<FormErrors>({});
   const [showDetails, setShowDetails] = useState(false); // "Daha fazla ayrıntı" açık mı
   const [saving, setSaving] = useState(false); // kaydetme sürüyor mu
+  const [loadingEdit, setLoadingEdit] = useState(isEdit); // düzenlenecek anı okunuyor mu
+  const [originalDate, setOriginalDate] = useState<Date | null>(null);
+
+  // --- Konum ---
+  const [manualLocation, setManualLocation] = useState<MemoryLocation | null>(null); // haritadan seçilen
+  // Otomatik bulunan konum, hangi fotoğraf listesi için bulunduğuyla (key) birlikte saklanır
+  const [autoResult, setAutoResult] = useState<{ key: string; result: FindLocationResult } | null>(
+    null,
+  );
+  // Konum yalnızca yeni eklenen fotoğraflardan aranır; kayıtlı anının fotoğraflarına bakmayız
+  const newPhotos = photos.filter((p) => !p.savedPath);
+  const photoKey = newPhotos.map((p) => p.uri).join('|');
+  const hasManualLocation = manualLocation !== null;
+
+  // Fotoğraflar değişince konumu yeniden bul. Elle seçilmiş (ya da kayıtlı) konum varsa ona dokunma.
+  useEffect(() => {
+    const fresh = photos.filter((p) => !p.savedPath);
+    if (hasManualLocation || fresh.length === 0) return;
+    let cancelled = false; // bu arada fotoğraflar yine değişirse eski sonucu yazma
+    findLocation(fresh)
+      .catch((error): FindLocationResult => {
+        console.warn('[konum] hata', error);
+        return { status: 'none' };
+      })
+      .then((result) => {
+        if (cancelled) return;
+        console.log('[konum]', result.status === 'found' ? result.location : result.status);
+        setAutoResult({ key: photoKey, result });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [photos, photoKey, hasManualLocation]);
+
+  // Sonuç güncel fotoğraflara aitse kullan; değilse hâlâ aranıyor demektir
+  const current = autoResult?.key === photoKey ? autoResult.result : null;
+  const autoLocation = current?.status === 'found' ? current.location : null;
+  const location = manualLocation ?? autoLocation;
+  const locationStatus: LocationStatus = manualLocation
+    ? 'found'
+    : newPhotos.length === 0
+      ? 'idle'
+      : (current?.status ?? 'loading');
 
   // Kapalıyken neler doldurulduğunu tek satırda göster: "😊 · 2 etiket · 1 kişi"
   const detailsSummary = [
@@ -78,6 +128,53 @@ export default function NewMemoryScreen() {
   ]
     .filter(Boolean)
     .join(' · ');
+
+  // --- Düzenleme: kayıtlı anıyı forma doldur ---
+  useEffect(() => {
+    if (!editId) return;
+    let cancelled = false;
+    getMemory(db, editId)
+      .then((memory) => {
+        if (cancelled) return;
+        if (!memory) {
+          Alert.alert('Anı bulunamadı', 'Silinmiş olabilir.');
+          router.back();
+          return;
+        }
+        const date = new Date(memory.happened_at);
+        setTitle(memory.title);
+        setNote(memory.note ?? '');
+        setManualDate(date);
+        setOriginalDate(date);
+        setEmotion(memory.emotion);
+        setTags(memory.tags);
+        setPeople(memory.people);
+        setPhotos(
+          memory.photos.map((p) => ({
+            uri: photoFileUri(p.local_uri),
+            width: p.width ?? 0,
+            height: p.height ?? 0,
+            exif: null,
+            assetId: null,
+            savedId: p.id,
+            savedPath: p.local_uri,
+          })),
+        );
+        if (memory.latitude !== null && memory.longitude !== null) {
+          setManualLocation({
+            latitude: memory.latitude,
+            longitude: memory.longitude,
+            source: memory.location_source ?? 'manual',
+            placeName: memory.place_name,
+          });
+        }
+        setLoadingEdit(false);
+      })
+      .catch((error) => showError('Anı açılamadı', error));
+    return () => {
+      cancelled = true;
+    };
+  }, [db, editId]);
 
   // --- Öneriler: daha önce kullanılmış etiket ve kişi adları ---
   const [tagSuggestions, setTagSuggestions] = useState<string[]>([]);
@@ -91,7 +188,15 @@ export default function NewMemoryScreen() {
   // Elle seçim, sonradan fotoğraf eklense bile korunur.
   const photoDate = dateFromPhotos(photos);
   const happenedAt = manualDate ?? photoDate ?? openedAt;
-  const dateHint = manualDate ? '(elle seçildi)' : photoDate ? '(fotoğraftan)' : '(bugün)';
+  const dateUnchanged =
+    isEdit && manualDate !== null && manualDate.getTime() === originalDate?.getTime();
+  const dateHint = dateUnchanged
+    ? undefined
+    : manualDate
+      ? '(elle seçildi)'
+      : photoDate
+        ? '(fotoğraftan)'
+        : '(bugün)';
 
   const remaining = MAX_PHOTOS - photos.length;
 
@@ -104,7 +209,7 @@ export default function NewMemoryScreen() {
     });
     setErrors((e) => ({ ...e, photos: undefined }));
     if (__DEV__ && newPhotos[0]) {
-      // Geliştirme bilgisi: EXIF'te hangi alanlar var? (Gün 3'te GPS için bakacağız)
+      // Geliştirme bilgisi: EXIF'te hangi alanlar var? (GPS var mı diye bakmak için)
       console.log('[exif alanları]', Object.keys(newPhotos[0].exif ?? {}).join(', ') || '(yok)');
     }
   }
@@ -149,6 +254,12 @@ export default function NewMemoryScreen() {
     ]);
   }
 
+  // Konum satırına dokununca harita açılır; "Kullan" denirse elle seçilen konum otomatik olanın yerine geçer
+  async function handlePickLocation() {
+    const picked = await pickLocation(location);
+    if (picked) setManualLocation(picked);
+  }
+
   function validate(): FormErrors {
     const found: FormErrors = {};
     if (photos.length === 0) found.photos = 'En az bir fotoğraf eklemelisin.';
@@ -157,7 +268,7 @@ export default function NewMemoryScreen() {
   }
 
   async function handleSave() {
-    if (saving) return; // çift dokunuşta iki kez kaydetme
+    if (saving || loadingEdit) return; // çift dokunuşta iki kez kaydetme
     const found = validate();
     setErrors(found);
     if (Object.keys(found).length > 0) return;
@@ -165,26 +276,49 @@ export default function NewMemoryScreen() {
     setSaving(true);
     const copied: string[] = []; // hata olursa geri silinecek dosyalar
     try {
-      // 1) Fotoğrafları geçici klasörden kalıcı klasöre kopyala
+      // 1) Yeni fotoğrafları geçici klasörden kalıcı klasöre kopyala (kayıtlı olanlar zaten orada)
+      const paths: string[] = [];
       for (const photo of photos) {
-        copied.push(await persistPhoto(photo.uri));
+        if (photo.savedPath) {
+          paths.push(photo.savedPath);
+        } else {
+          const path = await persistPhoto(photo.uri);
+          copied.push(path);
+          paths.push(path);
+        }
       }
 
       // 2) Anıyı, fotoğrafları, etiketleri ve kişileri tek transaction'da veritabanına yaz
-      const id = await createMemory(db, {
+      const input = {
         title,
         note,
         happenedAt,
+        latitude: location?.latitude ?? null,
+        longitude: location?.longitude ?? null,
+        placeName: location?.placeName ?? null,
+        locationSource: location?.source ?? null,
         emotion,
         tags,
         people,
         photos: photos.map((photo, index) => ({
-          localUri: copied[index],
+          id: photo.savedId,
+          localUri: paths[index],
           width: photo.width || null,
           height: photo.height || null,
           takenAt: exifTakenAt(photo.exif),
         })),
-      });
+      };
+
+      if (editId) {
+        // Düzenleme: güncelle, formdan çıkarılan fotoğrafların dosyalarını sil, detaya geri dön
+        const removed = await updateMemory(db, editId, input);
+        removed.forEach(deletePersistedPhoto);
+        console.log(`[güncellendi] ${editId} · ${photos.length} fotoğraf · ${removed.length} silindi`);
+        router.back();
+        return;
+      }
+
+      const id = await createMemory(db, input);
       console.log(`[kaydedildi] ${id} · ${photos.length} fotoğraf`);
 
       // 3) Ekranı kapat ve Zaman sekmesine geç
@@ -211,7 +345,7 @@ export default function NewMemoryScreen() {
           style={styles.headerSide}>
           <Text style={[styles.headerLink, saving && styles.headerDisabled]}>Vazgeç</Text>
         </Pressable>
-        <Text style={styles.title}>Yeni anı</Text>
+        <Text style={styles.title}>{isEdit ? 'Anıyı düzenle' : 'Yeni anı'}</Text>
         <Pressable
           onPress={handleSave}
           disabled={saving}
@@ -298,11 +432,12 @@ export default function NewMemoryScreen() {
               <DateField value={happenedAt} onChange={setManualDate} />
             </FormField>
 
-            <FormField label="Konum">
-              <View style={styles.locationPlaceholder}>
-                <Ionicons name="location-outline" size={20} color={colors.textMuted} />
-                <Text style={styles.locationText}>Gün 3&apos;te eklenecek</Text>
-              </View>
+            <FormField label="Konum" hint={locationHint(location)}>
+              <LocationField
+                status={locationStatus}
+                location={location}
+                onPress={handlePickLocation}
+              />
             </FormField>
 
             {/* İsteğe bağlı ayrıntılar: varsayılan olarak kapalı, dokununca açılır */}
@@ -351,10 +486,12 @@ export default function NewMemoryScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {(busy || saving) && (
+      {(busy || saving || loadingEdit) && (
         <View style={styles.busyOverlay}>
           <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={styles.busyText}>{saving ? 'Kaydediliyor…' : 'Fotoğraflar hazırlanıyor…'}</Text>
+          <Text style={styles.busyText}>
+            {saving ? 'Kaydediliyor…' : loadingEdit ? 'Anı açılıyor…' : 'Fotoğraflar hazırlanıyor…'}
+          </Text>
         </View>
       )}
     </SafeAreaView>
@@ -491,21 +628,6 @@ const styles = StyleSheet.create({
   error: {
     fontSize: fontSize.caption,
     color: '#C0392B',
-  },
-  locationPlaceholder: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 12,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: colors.border,
-  },
-  locationText: {
-    fontSize: fontSize.body,
-    color: colors.textMuted,
   },
   detailsToggle: {
     flexDirection: 'row',

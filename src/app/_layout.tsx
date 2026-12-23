@@ -11,6 +11,10 @@ import { colors } from '@/theme';
 //  - Stack: ekranlar kart gibi üst üste açılır.
 //      "(tabs)": alttaki sekme çubuğunun olduğu ana bölüm
 //      "memory/new": sekmelerin üstüne alttan kayarak açılan "Yeni anı" ekranı
+//      "memory/pick-location": haritadan konum seçme. Tam ekran açılır, çünkü aşağı kaydırınca
+//                              kapanan bir pencere haritayı kaydırmakla karışırdı.
+//      "memory/[id]": anı detayı; sağdan kayarak açılan normal sayfa ([id] = anının kimliği)
+//      "memory/edit/[id]": anıyı düzenleme; "Yeni anı" ile aynı form, alttan açılır
 export default function RootLayout() {
   return (
     <SQLiteProvider databaseName="mapsake.db" onInit={migrateDbIfNeeded}>
@@ -22,6 +26,8 @@ export default function RootLayout() {
         }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="memory/new" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="memory/edit/[id]" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="memory/pick-location" options={{ presentation: 'fullScreenModal' }} />
       </Stack>
     </SQLiteProvider>
   );

@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { MemoryListItem } from '@/db/memories';
 import { EMOTIONS, type SyncStatus } from '@/db/types';
@@ -20,12 +20,15 @@ const SYNC_ICON: Record<SyncStatus, { name: 'time-outline' | 'cloud-done-outline
 };
 
 // Zaman listesindeki tek bir anı satırı: kapak fotoğrafı, başlık, tarih, fotoğraf sayısı, yükleme durumu.
-export function MemoryRow({ memory }: { memory: MemoryListItem }) {
+export function MemoryRow({ memory, onPress }: { memory: MemoryListItem; onPress?: () => void }) {
   const sync = SYNC_ICON[memory.sync_status];
   const emoji = memory.emotion ? EMOTIONS[memory.emotion]?.emoji : null;
 
   return (
-    <View style={styles.row}>
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
       {memory.cover_path ? (
         <Image
           source={{ uri: photoFileUri(memory.cover_path) }}
@@ -60,13 +63,16 @@ export function MemoryRow({ memory }: { memory: MemoryListItem }) {
         color={sync.color}
         accessibilityLabel={sync.label}
       />
-    </View>
+    </Pressable>
   );
 }
 
 const COVER_SIZE = 64;
 
 const styles = StyleSheet.create({
+  pressed: {
+    opacity: 0.7,
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

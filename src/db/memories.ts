@@ -1,7 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import type { Emotion, LocationSource, Memory } from './types';
+import type { Emotion, LocationSource, Memory, Photo } from './types';
 
 // Anılarla ilgili hazır sorgular. Ekranlar SQL yazmak yerine bu fonksiyonları çağırır.
 
@@ -16,6 +16,8 @@ export type NewMemoryInput = {
   locationSource?: LocationSource | null;
   emotion?: Emotion | null;
   photos: {
+    /** Düzenlemede: zaten kayıtlı olan fotoğrafın id'si. Yeni fotoğraflarda boş. */
+    id?: string;
     localUri: string;
     width?: number | null;
     height?: number | null;
@@ -56,6 +58,42 @@ export async function listMemoriesWithCover(db: SQLiteDatabase) {
      WHERE m.deleted_at IS NULL
      ORDER BY m.happened_at DESC`,
   );
+}
+
+/** Detay ekranı için tek bir anı: fotoğrafları (sırayla), etiketleri ve kişileriyle. */
+export type MemoryDetail = Memory & {
+  photos: Photo[];
+  tags: string[];
+  people: string[];
+};
+
+/** Tek bir anıyı bütün ayrıntılarıyla okur. Yoksa ya da silinmişse null. */
+export async function getMemory(db: SQLiteDatabase, id: string): Promise<MemoryDetail | null> {
+  const memory = await db.getFirstAsync<Memory>(
+    'SELECT * FROM memories WHERE id = ? AND deleted_at IS NULL',
+    id,
+  );
+  if (!memory) return null;
+
+  const [photos, tags, people] = await Promise.all([
+    db.getAllAsync<Photo>('SELECT * FROM photos WHERE memory_id = ? ORDER BY sort_order', id),
+    db.getAllAsync<{ name: string }>(
+      `SELECT t.name FROM tags t JOIN memory_tags mt ON mt.tag_id = t.id
+       WHERE mt.memory_id = ? ORDER BY t.name COLLATE NOCASE`,
+      id,
+    ),
+    db.getAllAsync<{ name: string }>(
+      `SELECT p.name FROM people p JOIN memory_people mp ON mp.person_id = p.id
+       WHERE mp.memory_id = ? ORDER BY p.name COLLATE NOCASE`,
+      id,
+    ),
+  ]);
+  return {
+    ...memory,
+    photos,
+    tags: tags.map((t) => t.name),
+    people: people.map((p) => p.name),
+  };
 }
 
 /** Daha önce kullanılmış tüm etiket ya da kişi adları, alfabetik. Formdaki öneriler için. */
@@ -109,22 +147,114 @@ export async function createMemory(db: SQLiteDatabase, input: NewMemoryInput) {
       );
     }
 
-    for (const name of uniqueNames(input.tags)) {
-      const tagId = await findOrCreateByName(db, 'tags', name);
-      await db.runAsync('INSERT OR IGNORE INTO memory_tags (memory_id, tag_id) VALUES (?, ?)', id, tagId);
-    }
-
-    for (const name of uniqueNames(input.people)) {
-      const personId = await findOrCreateByName(db, 'people', name);
-      await db.runAsync(
-        'INSERT OR IGNORE INTO memory_people (memory_id, person_id) VALUES (?, ?)',
-        id,
-        personId,
-      );
-    }
+    await writeNames(db, id, input);
   });
 
   return id;
+}
+
+/**
+ * Var olan bir anıyı formdaki son hâliyle günceller (tek transaction).
+ * Fotoğraflar: listede kalanların sırası güncellenir, yeniler eklenir, çıkarılanlar silinir.
+ * Silinen fotoğrafların göreli yollarını döndürür; dosyalar kayıt başarılı olduktan sonra silinmeli.
+ */
+export async function updateMemory(db: SQLiteDatabase, id: string, input: NewMemoryInput) {
+  const now = new Date().toISOString();
+  let removedPaths: string[] = [];
+
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `UPDATE memories SET
+         title = ?, note = ?, happened_at = ?, latitude = ?, longitude = ?, place_name = ?,
+         location_source = ?, emotion = ?, updated_at = ?, sync_status = 'pending'
+       WHERE id = ?`,
+      input.title.trim(),
+      input.note?.trim() || null,
+      input.happenedAt.toISOString(),
+      input.latitude ?? null,
+      input.longitude ?? null,
+      input.placeName ?? null,
+      input.locationSource ?? null,
+      input.emotion ?? null,
+      now,
+      id,
+    );
+
+    // Formdan çıkarılan fotoğraflar
+    const keepIds = new Set(input.photos.map((p) => p.id).filter(Boolean));
+    const existing = await db.getAllAsync<{ id: string; local_uri: string }>(
+      'SELECT id, local_uri FROM photos WHERE memory_id = ?',
+      id,
+    );
+    const removed = existing.filter((p) => !keepIds.has(p.id));
+    for (const photo of removed) {
+      await db.runAsync('DELETE FROM photos WHERE id = ?', photo.id);
+    }
+    removedPaths = removed.map((p) => p.local_uri);
+
+    // Kalanların yeni sırası ve yeni eklenenler
+    for (const [index, photo] of input.photos.entries()) {
+      if (photo.id) {
+        await db.runAsync('UPDATE photos SET sort_order = ? WHERE id = ?', index, photo.id);
+      } else {
+        await db.runAsync(
+          `INSERT INTO photos (id, memory_id, local_uri, width, height, sort_order, taken_at, created_at, sync_status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+          randomUUID(),
+          id,
+          photo.localUri,
+          photo.width ?? null,
+          photo.height ?? null,
+          index,
+          photo.takenAt?.toISOString() ?? null,
+          now,
+        );
+      }
+    }
+
+    // Etiket ve kişileri baştan yaz
+    await db.runAsync('DELETE FROM memory_tags WHERE memory_id = ?', id);
+    await db.runAsync('DELETE FROM memory_people WHERE memory_id = ?', id);
+    await writeNames(db, id, input);
+  });
+
+  return removedPaths;
+}
+
+/**
+ * Anıyı siler. "Yumuşak silme": satır deleted_at ile işaretlenir ve hiçbir listede görünmez;
+ * Gün 7'de buluttaki kopyasını da silebilmek için kayıt bir süre durur.
+ * Fotoğraf dosyalarının göreli yollarını döndürür; telefonda yer kaplamasınlar diye silinmeli.
+ */
+export async function deleteMemory(db: SQLiteDatabase, id: string) {
+  const now = new Date().toISOString();
+  const photos = await db.getAllAsync<{ local_uri: string }>(
+    'SELECT local_uri FROM photos WHERE memory_id = ?',
+    id,
+  );
+  await db.runAsync(
+    "UPDATE memories SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?",
+    now,
+    now,
+    id,
+  );
+  return photos.map((p) => p.local_uri);
+}
+
+/** Anının etiket ve kişi bağlantılarını yazar (adı olanı bulur, olmayanı oluşturur). */
+async function writeNames(db: SQLiteDatabase, id: string, input: Pick<NewMemoryInput, 'tags' | 'people'>) {
+  for (const name of uniqueNames(input.tags)) {
+    const tagId = await findOrCreateByName(db, 'tags', name);
+    await db.runAsync('INSERT OR IGNORE INTO memory_tags (memory_id, tag_id) VALUES (?, ?)', id, tagId);
+  }
+  for (const name of uniqueNames(input.people)) {
+    const personId = await findOrCreateByName(db, 'people', name);
+    await db.runAsync(
+      'INSERT OR IGNORE INTO memory_people (memory_id, person_id) VALUES (?, ?)',
+      id,
+      personId,
+    );
+  }
 }
 
 /** Boşlukları temizler, boşları ve tekrarları (büyük/küçük harf fark etmeden) atar. */

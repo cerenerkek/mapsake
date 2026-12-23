@@ -1,7 +1,7 @@
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { SectionList, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { EmptyState } from '@/components/EmptyState';
@@ -10,7 +10,24 @@ import { listMemoriesWithCover, type MemoryListItem } from '@/db/memories';
 import { colors, fontSize, spacing } from '@/theme';
 
 // 📅 Zaman sekmesi: anılar tarih sırasıyla, en yeni en üstte.
-// Bu basit liste; aylara göre gruplama ve detaya gitme Gün 5'te gelecek.
+// Anılar aylara göre gruplanır ("Eylül 2026"); bir anıya dokununca detayı açılır.
+
+type Section = { title: string; data: MemoryListItem[] };
+
+/** Tarihe göre sıralı listeyi ay ay gruplar. Liste zaten en yeniden eskiye sıralı geliyor. */
+function groupByMonth(memories: MemoryListItem[]): Section[] {
+  const sections: Section[] = [];
+  for (const memory of memories) {
+    const title = new Date(memory.happened_at).toLocaleDateString('tr-TR', {
+      month: 'long',
+      year: 'numeric',
+    });
+    const last = sections.at(-1);
+    if (last?.title === title) last.data.push(memory);
+    else sections.push({ title, data: [memory] });
+  }
+  return sections;
+}
 export default function TimelineScreen() {
   const db = useSQLiteContext();
   const [memories, setMemories] = useState<MemoryListItem[] | null>(null);
@@ -42,10 +59,19 @@ export default function TimelineScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <FlatList
-        data={memories ?? []}
+      <SectionList
+        sections={groupByMonth(memories ?? [])}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <MemoryRow memory={item} />}
+        renderItem={({ item }) => (
+          <MemoryRow memory={item} onPress={() => router.push({ pathname: '/memory/[id]', params: { id: item.id } })} />
+        )}
+        renderSectionHeader={({ section }) => (
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>{section.title}</Text>
+            <Text style={styles.sectionCount}>{section.data.length}</Text>
+          </View>
+        )}
+        stickySectionHeadersEnabled
         ListHeaderComponent={
           <View style={styles.header}>
             <Text style={styles.title}>Zaman</Text>
@@ -82,6 +108,24 @@ const styles = StyleSheet.create({
   },
   count: {
     fontSize: fontSize.body,
+    color: colors.textMuted,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm,
+    backgroundColor: colors.background, // yapışkan başlık altındaki satırları örtsün
+  },
+  sectionTitle: {
+    fontSize: fontSize.body,
+    fontWeight: '700',
+    color: colors.text,
+    textTransform: 'capitalize',
+  },
+  sectionCount: {
+    fontSize: fontSize.caption,
     color: colors.textMuted,
   },
   separator: {
