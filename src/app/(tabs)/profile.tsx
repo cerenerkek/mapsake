@@ -5,27 +5,32 @@ import { useCallback, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BackupCard } from '@/components/BackupCard';
 import { ProfileHeader } from '@/components/ProfileHeader';
 import { onMemoriesChanged } from '@/db/changes';
-import { countMemories } from '@/db/memories';
+import { countMemories, countUnsynced, type SyncCounts } from '@/db/memories';
 import { signOut, useAuth, useOwnerId } from '@/services/auth';
+import { syncNow } from '@/sync';
 import { colors, fontSize, radius, spacing } from '@/theme';
 
-// 👤 Ben sekmesi: profil fotoğrafı, kullanıcı adı, çıkış ve Anılarım kartı.
+// 👤 Ben sekmesi: profil fotoğrafı, kullanıcı adı, çıkış, Anılarım ve bulut yedeği.
 export default function ProfileScreen() {
   const db = useSQLiteContext();
   const { user } = useAuth();
   const ownerId = useOwnerId();
   const [count, setCount] = useState<number | null>(null);
+  const [unsynced, setUnsynced] = useState<SyncCounts | null>(null);
 
   // Sekmeye her gelindiğinde sayıyı yeniden oku (yeni anı eklenmiş olabilir)
   useFocusEffect(
     useCallback(() => {
       let active = true;
       const read = () =>
-        countMemories(db, ownerId)
-          .then((value) => {
-            if (active) setCount(value);
+        Promise.all([countMemories(db, ownerId), countUnsynced(db, ownerId)])
+          .then(([total, waiting]) => {
+            if (!active) return;
+            setCount(total);
+            setUnsynced(waiting);
           })
           .catch((error) => console.error('[ben]', error));
       read();
@@ -64,6 +69,8 @@ export default function ProfileScreen() {
         <Text style={styles.count}>{count ?? '…'}</Text>
         <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
       </Pressable>
+
+      {user && <BackupCard counts={unsynced} onBackup={() => syncNow(db, user.id)} />}
     </SafeAreaView>
   );
 }
@@ -72,7 +79,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     paddingHorizontal: spacing.md,
-    gap: spacing.lg,
+    gap: spacing.md,
     backgroundColor: colors.background,
   },
   card: {

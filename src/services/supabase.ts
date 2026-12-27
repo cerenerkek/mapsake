@@ -15,11 +15,24 @@ export const isCloudConfigured = !!url && !!key;
 /** Oturumun telefonda saklandığı ad. */
 export const AUTH_STORAGE_KEY = 'mapsake-auth';
 
+// Takılı kalan bir istek yedeklemeyi sonsuza dek bekletmesin: 2 dakikada cevap gelmezse vazgeç
+const fetchWithTimeout: typeof fetch = async (input, init) => {
+  if (init?.signal) return fetch(input, init);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 120_000);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 export const supabase = createClient(
   // Ayar yoksa uygulama açılışta çökmesin diye geçersiz bir adres veriyoruz
   url || 'https://ayarlanmadi.invalid',
   key || 'ayarlanmadi',
   {
+    global: { fetch: fetchWithTimeout },
     auth: {
       storage: localStorage,
       storageKey: AUTH_STORAGE_KEY,

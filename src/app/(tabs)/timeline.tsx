@@ -9,6 +9,7 @@ import { MemoryRow } from '@/components/MemoryRow';
 import { onMemoriesChanged } from '@/db/changes';
 import { listMemoriesWithCover, type MemoryListItem } from '@/db/memories';
 import { useOwnerId } from '@/services/auth';
+import { useSyncState } from '@/sync';
 import { colors, fontSize, spacing } from '@/theme';
 
 // 📅 Zaman sekmesi: anılar tarih sırasıyla, en yeni en üstte.
@@ -33,6 +34,7 @@ function groupByMonth(memories: MemoryListItem[]): Section[] {
 export default function TimelineScreen() {
   const db = useSQLiteContext();
   const ownerId = useOwnerId();
+  const restoring = useSyncState().phase === 'downloading';
   const [memories, setMemories] = useState<MemoryListItem[] | null>(null);
 
   // Sekmeye her gelindiğinde listeyi yeniden oku (yeni anı eklenmiş olabilir)
@@ -53,6 +55,16 @@ export default function TimelineScreen() {
       };
     }, [db, ownerId]),
   );
+
+  if (memories !== null && memories.length === 0 && restoring) {
+    return (
+      <EmptyState
+        icon="cloud-download-outline"
+        title="Anıların geri geliyor…"
+        description="Buluttaki anıların bu telefona indiriliyor."
+      />
+    );
+  }
 
   if (memories !== null && memories.length === 0) {
     return (

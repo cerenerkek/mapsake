@@ -12,6 +12,7 @@ import { PhotoMarker } from '@/components/map/PhotoMarker';
 import { onMemoriesChanged } from '@/db/changes';
 import { listMemoriesWithCover, type MemoryListItem } from '@/db/memories';
 import { useOwnerId } from '@/services/auth';
+import { useSyncState } from '@/sync';
 import { colors, fontSize, radius, spacing } from '@/theme';
 
 type Located = MemoryListItem & { latitude: number; longitude: number };
@@ -30,6 +31,7 @@ const SAME_PLACE = 0.0005;
 export default function MapScreen() {
   const db = useSQLiteContext();
   const ownerId = useOwnerId();
+  const restoring = useSyncState().phase === 'downloading';
   const mapRef = useRef<MapView>(null);
   const [memories, setMemories] = useState<MemoryListItem[] | null>(null);
   const [mapReady, setMapReady] = useState(false);
@@ -106,6 +108,16 @@ export default function MapScreen() {
       setSelectedIds(null);
       fitTo(points);
     }
+  }
+
+  if (memories !== null && memories.length === 0 && restoring) {
+    return (
+      <EmptyState
+        icon="cloud-download-outline"
+        title="Anıların geri geliyor…"
+        description="Buluttaki anıların bu telefona indiriliyor."
+      />
+    );
   }
 
   if (memories !== null && memories.length === 0) {

@@ -10,7 +10,12 @@ import { migrateDbIfNeeded } from '@/db/migrations';
 import { AuthProvider, useAuth } from '@/services/auth';
 import { isCloudConfigured } from '@/services/supabase';
 import { usernameOf } from '@/services/username';
+import { AutoSync } from '@/sync/AutoSync';
 import { colors } from '@/theme';
+
+// Geliştirirken "yeni telefon" denemesi için .env.local'e EXPO_PUBLIC_DB_NAME=deneme.db yazılabilir:
+// uygulama boş bir veritabanıyla açılır, asıl anılara dokunulmaz. Satır silinince eski hâline döner.
+const DB_NAME = (__DEV__ && process.env.EXPO_PUBLIC_DB_NAME) || 'mapsake.db';
 
 // Kök düzen (root layout): uygulama açılınca ilk çalışan dosya.
 //  - SQLiteProvider: telefondaki "mapsake.db" veritabanını açar, onInit ile şemayı günceller.
@@ -27,18 +32,25 @@ import { colors } from '@/theme';
 //      "auth": giriş yap / hesap oluştur; giriş yapılmamışsa görünen tek ekran
 export default function RootLayout() {
   return (
-    <SQLiteProvider databaseName="mapsake.db" onInit={migrateDbIfNeeded}>
+    <SQLiteProvider databaseName={DB_NAME} onInit={migrateDbIfNeeded}>
       <AuthProvider>
         <StatusBar style="dark" />
         <Screens />
+        <Background />
       </AuthProvider>
     </SQLiteProvider>
   );
 }
 
-function Screens() {
+/** Ekranda görünmeyen işler: otomatik yedekleme ve sahipsiz anı sorusu. */
+function Background() {
   const { user } = useAuth();
   useUnownedMemoriesPrompt();
+  return user && isCloudConfigured ? <AutoSync userId={user.id} /> : null;
+}
+
+function Screens() {
+  const { user } = useAuth();
   // Supabase ayarı yapılmamış bir geliştirme kopyasında giriş mümkün değildir; kapıyı açık bırak
   const canEnter = !!user || !isCloudConfigured;
 

@@ -1,6 +1,8 @@
 import { randomUUID } from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { notifyLocalEdit } from './changes';
+import { withDbLock } from './lock';
 import type { Emotion, LocationSource, Memory, Photo } from './types';
 
 // Anılarla ilgili hazır sorgular. Ekranlar SQL yazmak yerine bu fonksiyonları çağırır.
@@ -76,30 +78,46 @@ export async function getMemory(
   );
   if (!memory) return null;
 
-  const [photos, tags, people] = await Promise.all([
-    db.getAllAsync<Photo>('SELECT * FROM photos WHERE memory_id = ? ORDER BY sort_order', id),
+  const photos = await db.getAllAsync<Photo>(
+    'SELECT * FROM photos WHERE memory_id = ? ORDER BY sort_order',
+    id,
+  );
+  return { ...memory, photos, ...(await getNames(db, id)) };
+}
+
+/** Bir anının etiket ve kişi adları, alfabetik. */
+export async function getNames(db: SQLiteDatabase, memoryId: string) {
+  const [tags, people] = await Promise.all([
     db.getAllAsync<{ name: string }>(
       `SELECT t.name FROM tags t JOIN memory_tags mt ON mt.tag_id = t.id
        WHERE mt.memory_id = ? ORDER BY t.name COLLATE NOCASE`,
-      id,
+      memoryId,
     ),
     db.getAllAsync<{ name: string }>(
       `SELECT p.name FROM people p JOIN memory_people mp ON mp.person_id = p.id
        WHERE mp.memory_id = ? ORDER BY p.name COLLATE NOCASE`,
-      id,
+      memoryId,
     ),
   ]);
-  return {
-    ...memory,
-    photos,
-    tags: tags.map((t) => t.name),
-    people: people.map((p) => p.name),
-  };
+  return { tags: tags.map((t) => t.name), people: people.map((p) => p.name) };
+}
+
+/** Yedeklenmemiş değişiklikler (silinenler dâhil: silme bilgisi de buluta gitmeli). */
+export type SyncCounts = { pending: number; error: number };
+
+export async function countUnsynced(db: SQLiteDatabase, ownerId: string): Promise<SyncCounts> {
+  const row = await db.getFirstAsync<{ pending: number | null; error: number | null }>(
+    `SELECT SUM(sync_status = 'pending') AS pending, SUM(sync_status = 'error') AS error
+     FROM memories WHERE user_id = ?`,
+    ownerId,
+  );
+  return { pending: row?.pending ?? 0, error: row?.error ?? 0 };
 }
 
 /** Bu hesabın anılarında kullanılmış etiket ya da kişi adları, alfabetik. Formdaki öneriler için. */
 export async function listNames(db: SQLiteDatabase, ownerId: string, table: 'tags' | 'people') {
-  const [link, column] = table === 'tags' ? ['memory_tags', 'tag_id'] : ['memory_people', 'person_id'];
+  const [link, column] =
+    table === 'tags' ? ['memory_tags', 'tag_id'] : ['memory_people', 'person_id'];
   const rows = await db.getAllAsync<{ name: string }>(
     `SELECT DISTINCT n.name FROM ${table} n
      JOIN ${link} l ON l.${column} = n.id
@@ -121,7 +139,10 @@ export async function countUnowned(db: SQLiteDatabase) {
 
 /** Sahipsiz anıları bu hesaba ekler. Sonrasında başka hesaplar onları göremez. */
 export async function claimUnowned(db: SQLiteDatabase, ownerId: string) {
-  await db.runAsync('UPDATE memories SET user_id = ? WHERE user_id IS NULL', ownerId);
+  await withDbLock(() =>
+    db.runAsync('UPDATE memories SET user_id = ? WHERE user_id IS NULL', ownerId),
+  );
+  notifyLocalEdit();
 }
 
 /**
@@ -133,44 +154,47 @@ export async function createMemory(db: SQLiteDatabase, ownerId: string, input: N
   const id = randomUUID();
   const now = new Date().toISOString();
 
-  await db.withTransactionAsync(async () => {
-    await db.runAsync(
-      `INSERT INTO memories
+  await withDbLock(() =>
+    db.withTransactionAsync(async () => {
+      await db.runAsync(
+        `INSERT INTO memories
         (id, user_id, title, note, happened_at, latitude, longitude, place_name, location_source, emotion,
          created_at, updated_at, sync_status)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
-      id,
-      ownerId,
-      input.title.trim(),
-      input.note?.trim() || null,
-      input.happenedAt.toISOString(),
-      input.latitude ?? null,
-      input.longitude ?? null,
-      input.placeName ?? null,
-      input.locationSource ?? null,
-      input.emotion ?? null,
-      now,
-      now,
-    );
-
-    for (const [index, photo] of input.photos.entries()) {
-      await db.runAsync(
-        `INSERT INTO photos (id, memory_id, local_uri, width, height, sort_order, taken_at, created_at, sync_status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
-        randomUUID(),
         id,
-        photo.localUri,
-        photo.width ?? null,
-        photo.height ?? null,
-        index,
-        photo.takenAt?.toISOString() ?? null,
+        ownerId,
+        input.title.trim(),
+        input.note?.trim() || null,
+        input.happenedAt.toISOString(),
+        input.latitude ?? null,
+        input.longitude ?? null,
+        input.placeName ?? null,
+        input.locationSource ?? null,
+        input.emotion ?? null,
+        now,
         now,
       );
-    }
 
-    await writeNames(db, id, input);
-  });
+      for (const [index, photo] of input.photos.entries()) {
+        await db.runAsync(
+          `INSERT INTO photos (id, memory_id, local_uri, width, height, sort_order, taken_at, created_at, sync_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+          randomUUID(),
+          id,
+          photo.localUri,
+          photo.width ?? null,
+          photo.height ?? null,
+          index,
+          photo.takenAt?.toISOString() ?? null,
+          now,
+        );
+      }
 
+      await writeNames(db, id, input);
+    }),
+  );
+
+  notifyLocalEdit();
   return id;
 }
 
@@ -183,62 +207,62 @@ export async function updateMemory(db: SQLiteDatabase, id: string, input: NewMem
   const now = new Date().toISOString();
   let removedPaths: string[] = [];
 
-  await db.withTransactionAsync(async () => {
-    await db.runAsync(
-      `UPDATE memories SET
+  await withDbLock(() =>
+    db.withTransactionAsync(async () => {
+      await db.runAsync(
+        `UPDATE memories SET
          title = ?, note = ?, happened_at = ?, latitude = ?, longitude = ?, place_name = ?,
          location_source = ?, emotion = ?, updated_at = ?, sync_status = 'pending'
        WHERE id = ?`,
-      input.title.trim(),
-      input.note?.trim() || null,
-      input.happenedAt.toISOString(),
-      input.latitude ?? null,
-      input.longitude ?? null,
-      input.placeName ?? null,
-      input.locationSource ?? null,
-      input.emotion ?? null,
-      now,
-      id,
-    );
+        input.title.trim(),
+        input.note?.trim() || null,
+        input.happenedAt.toISOString(),
+        input.latitude ?? null,
+        input.longitude ?? null,
+        input.placeName ?? null,
+        input.locationSource ?? null,
+        input.emotion ?? null,
+        now,
+        id,
+      );
 
-    // Formdan çıkarılan fotoğraflar
-    const keepIds = new Set(input.photos.map((p) => p.id).filter(Boolean));
-    const existing = await db.getAllAsync<{ id: string; local_uri: string }>(
-      'SELECT id, local_uri FROM photos WHERE memory_id = ?',
-      id,
-    );
-    const removed = existing.filter((p) => !keepIds.has(p.id));
-    for (const photo of removed) {
-      await db.runAsync('DELETE FROM photos WHERE id = ?', photo.id);
-    }
-    removedPaths = removed.map((p) => p.local_uri);
-
-    // Kalanların yeni sırası ve yeni eklenenler
-    for (const [index, photo] of input.photos.entries()) {
-      if (photo.id) {
-        await db.runAsync('UPDATE photos SET sort_order = ? WHERE id = ?', index, photo.id);
-      } else {
-        await db.runAsync(
-          `INSERT INTO photos (id, memory_id, local_uri, width, height, sort_order, taken_at, created_at, sync_status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
-          randomUUID(),
-          id,
-          photo.localUri,
-          photo.width ?? null,
-          photo.height ?? null,
-          index,
-          photo.takenAt?.toISOString() ?? null,
-          now,
-        );
+      // Formdan çıkarılan fotoğraflar
+      const keepIds = new Set(input.photos.map((p) => p.id).filter(Boolean));
+      const existing = await db.getAllAsync<{ id: string; local_uri: string }>(
+        'SELECT id, local_uri FROM photos WHERE memory_id = ?',
+        id,
+      );
+      const removed = existing.filter((p) => !keepIds.has(p.id));
+      for (const photo of removed) {
+        await db.runAsync('DELETE FROM photos WHERE id = ?', photo.id);
       }
-    }
+      removedPaths = removed.map((p) => p.local_uri);
 
-    // Etiket ve kişileri baştan yaz
-    await db.runAsync('DELETE FROM memory_tags WHERE memory_id = ?', id);
-    await db.runAsync('DELETE FROM memory_people WHERE memory_id = ?', id);
-    await writeNames(db, id, input);
-  });
+      // Kalanların yeni sırası ve yeni eklenenler
+      for (const [index, photo] of input.photos.entries()) {
+        if (photo.id) {
+          await db.runAsync('UPDATE photos SET sort_order = ? WHERE id = ?', index, photo.id);
+        } else {
+          await db.runAsync(
+            `INSERT INTO photos (id, memory_id, local_uri, width, height, sort_order, taken_at, created_at, sync_status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+            randomUUID(),
+            id,
+            photo.localUri,
+            photo.width ?? null,
+            photo.height ?? null,
+            index,
+            photo.takenAt?.toISOString() ?? null,
+            now,
+          );
+        }
+      }
 
+      await replaceNames(db, id, input);
+    }),
+  );
+
+  notifyLocalEdit();
   return removedPaths;
 }
 
@@ -253,20 +277,42 @@ export async function deleteMemory(db: SQLiteDatabase, id: string) {
     'SELECT local_uri FROM photos WHERE memory_id = ?',
     id,
   );
-  await db.runAsync(
-    "UPDATE memories SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?",
-    now,
-    now,
-    id,
+  await withDbLock(() =>
+    db.runAsync(
+      "UPDATE memories SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?",
+      now,
+      now,
+      id,
+    ),
   );
+  notifyLocalEdit();
   return photos.map((p) => p.local_uri);
 }
 
+/** Anının etiket ve kişilerini verilenlerle değiştirir. Bir transaction içinde çağrılmalı. */
+export async function replaceNames(
+  db: SQLiteDatabase,
+  id: string,
+  names: Pick<NewMemoryInput, 'tags' | 'people'>,
+) {
+  await db.runAsync('DELETE FROM memory_tags WHERE memory_id = ?', id);
+  await db.runAsync('DELETE FROM memory_people WHERE memory_id = ?', id);
+  await writeNames(db, id, names);
+}
+
 /** Anının etiket ve kişi bağlantılarını yazar (adı olanı bulur, olmayanı oluşturur). */
-async function writeNames(db: SQLiteDatabase, id: string, input: Pick<NewMemoryInput, 'tags' | 'people'>) {
+async function writeNames(
+  db: SQLiteDatabase,
+  id: string,
+  input: Pick<NewMemoryInput, 'tags' | 'people'>,
+) {
   for (const name of uniqueNames(input.tags)) {
     const tagId = await findOrCreateByName(db, 'tags', name);
-    await db.runAsync('INSERT OR IGNORE INTO memory_tags (memory_id, tag_id) VALUES (?, ?)', id, tagId);
+    await db.runAsync(
+      'INSERT OR IGNORE INTO memory_tags (memory_id, tag_id) VALUES (?, ?)',
+      id,
+      tagId,
+    );
   }
   for (const name of uniqueNames(input.people)) {
     const personId = await findOrCreateByName(db, 'people', name);
@@ -295,7 +341,10 @@ function uniqueNames(names: string[] | undefined) {
 
 /** Aynı adlı etiket ya da kişi varsa onun id'sini, yoksa yenisini oluşturup id'sini döndürür. */
 async function findOrCreateByName(db: SQLiteDatabase, table: 'tags' | 'people', name: string) {
-  const existing = await db.getFirstAsync<{ id: string }>(`SELECT id FROM ${table} WHERE name = ?`, name);
+  const existing = await db.getFirstAsync<{ id: string }>(
+    `SELECT id FROM ${table} WHERE name = ?`,
+    name,
+  );
   if (existing) return existing.id;
 
   const id = randomUUID();
