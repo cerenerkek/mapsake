@@ -38,6 +38,7 @@ type LatLng = { latitude: number; longitude: number };
 type CoordinateEvent = { nativeEvent: { coordinate: LatLng; action?: string } };
 
 /** Pinin görünüşü: fotoğraflı balon, numaralı durak ya da düz pin. */
+// uri null ise kilit simgesi, boşsa ('') yalnızca balon çizilir.
 export type MarkerLook =
   | { kind: 'photo'; uri: string | null; count?: number }
   | { kind: 'number'; number: number }

@@ -50,9 +50,10 @@ function element(m) {
   frame.className = 'frame';
   if (m.look.uri) {
     const img = document.createElement('img');
+    img.onerror = () => img.remove(); // açılamayan fotoğraf yerine kırık resim simgesi çıkmasın
     img.src = m.look.uri;
     frame.append(img);
-  } else {
+  } else if (m.look.uri === null) {
     frame.textContent = '🔒';
   }
   const tail = document.createElement('div');
