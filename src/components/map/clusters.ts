@@ -26,7 +26,9 @@ export function buildIndex(memories: Locatable[]) {
     maxZoom: 17, // bundan fazla yakınlaşınca artık birleştirme
     map: (p) => ({ cover: p.cover, happenedAt: p.happenedAt }),
     reduce: (acc, p) => {
-      if (p.happenedAt > acc.happenedAt) {
+      // Kapağı görünen anı öne geçsin (kilitli anıların kapağı yok); ikisi de aynıysa en yenisi
+      const better = !!p.cover === !!acc.cover ? p.happenedAt > acc.happenedAt : !!p.cover;
+      if (better) {
         acc.cover = p.cover;
         acc.happenedAt = p.happenedAt;
       }

@@ -97,13 +97,14 @@ async function pullMemory(db: SQLiteDatabase, ownerId: string, source: Source, i
       await db.runAsync(
         `INSERT INTO memories
           (id, user_id, title, note, happened_at, latitude, longitude, place_name, location_source,
-           emotion, created_at, updated_at, deleted_at, sync_status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')
+           emotion, is_locked, album, created_at, updated_at, deleted_at, sync_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')
          ON CONFLICT (id) DO UPDATE SET
            title = excluded.title, note = excluded.note, happened_at = excluded.happened_at,
            latitude = excluded.latitude, longitude = excluded.longitude,
            place_name = excluded.place_name, location_source = excluded.location_source,
-           emotion = excluded.emotion, updated_at = excluded.updated_at,
+           emotion = excluded.emotion, is_locked = excluded.is_locked,
+           album = excluded.album, updated_at = excluded.updated_at,
            deleted_at = excluded.deleted_at, sync_status = 'synced'`,
         id,
         ownerId,
@@ -115,6 +116,8 @@ async function pullMemory(db: SQLiteDatabase, ownerId: string, source: Source, i
         m.place_name,
         m.location_source,
         m.emotion,
+        m.is_locked,
+        m.album,
         m.created_at,
         m.updated_at,
         m.deleted_at,

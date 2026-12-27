@@ -2,13 +2,14 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
+import type { Masked } from '@/db/locked';
 import type { MemoryListItem } from '@/db/memories';
 import { EMOTIONS } from '@/db/types';
 import { photoFileUri } from '@/services/photos';
 import { colors, fontSize, radius, spacing } from '@/theme';
 
 type Props = {
-  memories: MemoryListItem[];
+  memories: (MemoryListItem & Masked)[];
   onClose: () => void;
   /** Karta dokununca anının detayı açılır. */
   onOpen?: (memory: MemoryListItem) => void;
@@ -42,7 +43,9 @@ export function MemoryPreview({ memories, onClose, onOpen }: Props) {
             {m.cover_path ? (
               <Image source={{ uri: photoFileUri(m.cover_path) }} style={styles.cover} contentFit="cover" />
             ) : (
-              <View style={[styles.cover, styles.coverEmpty]} />
+              <View style={[styles.cover, styles.coverEmpty, styles.coverLocked]}>
+                <Ionicons name="lock-closed" size={22} color={colors.primary} />
+              </View>
             )}
             <View style={styles.texts}>
               <Text style={styles.title} numberOfLines={1}>
@@ -50,7 +53,8 @@ export function MemoryPreview({ memories, onClose, onOpen }: Props) {
                 {m.title}
               </Text>
               <Text style={styles.meta} numberOfLines={1}>
-                {formatDate(m.happened_at)} · {m.photo_count} fotoğraf
+                {formatDate(m.happened_at)}
+                {m.masked ? '' : ` · ${m.photo_count} fotoğraf`}
               </Text>
               {m.place_name ? (
                 <Text style={styles.meta} numberOfLines={1}>
@@ -107,6 +111,7 @@ const styles = StyleSheet.create({
     height: 72,
     borderRadius: radius.sm,
   },
+  coverLocked: { alignItems: 'center', justifyContent: 'center' },
   coverEmpty: {
     backgroundColor: colors.primarySoft,
   },

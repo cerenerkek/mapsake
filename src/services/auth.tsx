@@ -1,6 +1,7 @@
 import type { AuthError, User } from '@supabase/supabase-js';
 import { createContext, use, useEffect, useState, type ReactNode } from 'react';
 
+import { lockMemories } from '@/services/memoryLock';
 import { AUTH_STORAGE_KEY, isCloudConfigured, supabase } from '@/services/supabase';
 import { usernameOf } from '@/services/username';
 
@@ -128,6 +129,7 @@ export async function signUp(
 
 /** Yalnızca bu telefondan çıkış yapar. Anılar telefonda kalır. */
 export async function signOut() {
+  lockMemories();
   const { error } = await supabase.auth.signOut({ scope: 'local' });
   // İnternetsizken sunucuya haber verilemez ama telefondaki oturum yine kapanır
   if (error && error.name !== 'AuthRetryableFetchError') throw toError(error);

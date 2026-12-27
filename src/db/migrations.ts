@@ -65,6 +65,16 @@ const MIGRATIONS: string[] = [
   ALTER TABLE memories ADD COLUMN user_id TEXT;
   CREATE INDEX idx_memories_user_id ON memories (user_id, happened_at);
   `,
+
+  // v3: kilitli anılar (1 = kilitli)
+  `
+  ALTER TABLE memories ADD COLUMN is_locked INTEGER NOT NULL DEFAULT 0;
+  `,
+
+  // v4: seyahat albümü (anının içinde bulunduğu albümün adı)
+  `
+  ALTER TABLE memories ADD COLUMN album TEXT;
+  `,
 ];
 
 /** Koddaki en yeni şema sürümü. */

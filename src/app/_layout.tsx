@@ -7,6 +7,8 @@ import { Alert } from 'react-native';
 import { notifyMemoriesChanged } from '@/db/changes';
 import { claimUnowned, countUnowned } from '@/db/memories';
 import { migrateDbIfNeeded } from '@/db/migrations';
+import { NearbyWatcher } from '@/reminders/NearbyWatcher';
+import { Reminders } from '@/reminders/Reminders';
 import { AuthProvider, useAuth } from '@/services/auth';
 import { isCloudConfigured } from '@/services/supabase';
 import { usernameOf } from '@/services/username';
@@ -29,6 +31,8 @@ const DB_NAME = (__DEV__ && process.env.EXPO_PUBLIC_DB_NAME) || 'mapsake.db';
 //                              kapanan bir pencere haritayı kaydırmakla karışırdı.
 //      "memory/[id]": anı detayı; sağdan kayarak açılan normal sayfa ([id] = anının kimliği)
 //      "memory/edit/[id]": anıyı düzenleme; "Yeni anı" ile aynı form, alttan açılır
+//      "memory/share/[id]": anıdan paylaşım kartı (tek görsel) hazırlama
+//      "album/…": seyahat albümleri: liste, rota haritalı albüm sayfası, oluşturma/düzenleme
 //      "auth": giriş yap / hesap oluştur; giriş yapılmamışsa görünen tek ekran
 export default function RootLayout() {
   return (
@@ -42,11 +46,18 @@ export default function RootLayout() {
   );
 }
 
-/** Ekranda görünmeyen işler: otomatik yedekleme ve sahipsiz anı sorusu. */
+/** Ekranda görünmeyen işler: otomatik yedekleme, hatırlatmalar ve sahipsiz anı sorusu. */
 function Background() {
   const { user } = useAuth();
   useUnownedMemoriesPrompt();
-  return user && isCloudConfigured ? <AutoSync userId={user.id} /> : null;
+  if (!user || !isCloudConfigured) return null;
+  return (
+    <>
+      <AutoSync userId={user.id} />
+      <Reminders userId={user.id} />
+      <NearbyWatcher userId={user.id} />
+    </>
+  );
 }
 
 function Screens() {
@@ -65,6 +76,10 @@ function Screens() {
         <Stack.Screen name="memory/[id]" />
         <Stack.Screen name="memory/new" options={{ presentation: 'modal' }} />
         <Stack.Screen name="memory/edit/[id]" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="memory/share/[id]" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="album/list" />
+        <Stack.Screen name="album/view" />
+        <Stack.Screen name="album/edit" options={{ presentation: 'modal' }} />
         <Stack.Screen name="memory/pick-location" options={{ presentation: 'fullScreenModal' }} />
       </Stack.Protected>
       <Stack.Protected guard={!canEnter}>

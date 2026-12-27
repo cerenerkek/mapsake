@@ -18,9 +18,12 @@ import MapView, { Marker } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { formatDateTime } from '@/components/form/DateField';
-import { deleteMemory, getMemory, type MemoryDetail } from '@/db/memories';
+import { LockedView } from '@/components/LockedView';
+import { isLocked } from '@/db/locked';
+import { deleteMemory, getMemory, setMemoryLocked, type MemoryDetail } from '@/db/memories';
 import { EMOTIONS } from '@/db/types';
 import { useOwnerId } from '@/services/auth';
+import { canLock, lockMemories, useUnlocked } from '@/services/memoryLock';
 import { deletePersistedPhoto, photoFileUri } from '@/services/photos';
 import { colors, fontSize, radius, spacing } from '@/theme';
 
@@ -34,6 +37,7 @@ export default function MemoryDetailScreen() {
   const { width } = useWindowDimensions();
   const [memory, setMemory] = useState<MemoryDetail | null | undefined>(undefined); // undefined = yükleniyor
   const [page, setPage] = useState(0);
+  const unlocked = useUnlocked();
 
   // Ekrana her gelindiğinde yeniden oku (Bölüm 16'da düzenleyip dönünce güncel görünsün)
   useFocusEffect(
@@ -89,6 +93,29 @@ export default function MemoryDetailScreen() {
     );
   }
 
+  async function toggleLock(current: MemoryDetail) {
+    try {
+      if (isLocked(current)) {
+        await setMemoryLocked(db, id, false);
+        setMemory({ ...current, is_locked: 0 });
+        return;
+      }
+      if (!(await canLock())) {
+        Alert.alert(
+          'Önce telefonuna kilit koy',
+          'Anıyı kilitlemek için telefonunda bir şifre, parmak izi ya da yüz tanıma kurulu olmalı.',
+        );
+        return;
+      }
+      await setMemoryLocked(db, id, true);
+      lockMemories();
+      router.back();
+    } catch (error) {
+      console.error('[kilit]', error);
+      Alert.alert('Kilit değiştirilemedi', error instanceof Error ? error.message : String(error));
+    }
+  }
+
   if (memory === undefined) {
     return (
       <View style={styles.center}>
@@ -106,6 +133,8 @@ export default function MemoryDetailScreen() {
       </View>
     );
   }
+
+  if (isLocked(memory) && !unlocked) return <LockedView onClose={() => router.back()} />;
 
   const emotion = memory.emotion ? EMOTIONS[memory.emotion] : null;
   const hasLocation = memory.latitude !== null && memory.longitude !== null;
@@ -196,6 +225,26 @@ export default function MemoryDetailScreen() {
 
       {backButton}
       <View style={[styles.actions, { top: insets.top + spacing.sm }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Paylaş"
+          onPress={() => router.push({ pathname: '/memory/share/[id]', params: { id } })}
+          hitSlop={8}
+          style={styles.actionButton}>
+          <Ionicons name="share-outline" size={20} color={colors.text} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={isLocked(memory) ? 'Kilidi kaldır' : 'Kilitle'}
+          onPress={() => toggleLock(memory)}
+          hitSlop={8}
+          style={styles.actionButton}>
+          <Ionicons
+            name={isLocked(memory) ? 'lock-closed' : 'lock-open-outline'}
+            size={20}
+            color={isLocked(memory) ? colors.primary : colors.text}
+          />
+        </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Düzenle"

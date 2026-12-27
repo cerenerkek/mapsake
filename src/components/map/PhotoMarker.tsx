@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useEffect, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { Marker } from 'react-native-maps';
 
@@ -24,7 +25,14 @@ const SIZE = 52;
 // değişiklikleri izlemesini (true), yüklendikten sonra bırakmasını (false) söylüyoruz;
 // hep true kalırsa çok pinli haritada telefon yorulur.
 export function PhotoMarker({ id, latitude, longitude, coverPath, count, onPress }: Props) {
-  const [loaded, setLoaded] = useState(!coverPath);
+  const [loaded, setLoaded] = useState(false);
+
+  // Kapaksız (kilitli) pinde beklenecek fotoğraf yok; simge çizilsin diye kısa bir süre tanı
+  useEffect(() => {
+    if (coverPath) return;
+    const timer = setTimeout(() => setLoaded(true), 500);
+    return () => clearTimeout(timer);
+  }, [coverPath]);
 
   return (
     <Marker
@@ -43,7 +51,9 @@ export function PhotoMarker({ id, latitude, longitude, coverPath, count, onPress
               onError={() => setLoaded(true)}
             />
           ) : (
-            <View style={[styles.photo, styles.empty]} />
+            <View style={[styles.photo, styles.empty]}>
+              <Ionicons name="lock-closed" size={20} color={colors.primary} />
+            </View>
           )}
         </View>
         <View style={styles.tail} />
@@ -96,6 +106,8 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   empty: {
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: colors.primarySoft,
   },
   // CSS üçgen hilesi: kenarlıkları saydam bir kutunun yalnızca üst kenarı görünür → aşağı bakan üçgen

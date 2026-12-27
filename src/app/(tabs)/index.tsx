@@ -12,6 +12,7 @@ import { PhotoMarker } from '@/components/map/PhotoMarker';
 import { onMemoriesChanged } from '@/db/changes';
 import { listMemoriesWithCover, type MemoryListItem } from '@/db/memories';
 import { useOwnerId } from '@/services/auth';
+import { useMasked } from '@/services/memoryLock';
 import { useSyncState } from '@/sync';
 import { colors, fontSize, radius, spacing } from '@/theme';
 
@@ -33,7 +34,8 @@ export default function MapScreen() {
   const ownerId = useOwnerId();
   const restoring = useSyncState().phase === 'downloading';
   const mapRef = useRef<MapView>(null);
-  const [memories, setMemories] = useState<MemoryListItem[] | null>(null);
+  const [rows, setRows] = useState<MemoryListItem[] | null>(null);
+  const memories = useMasked(rows);
   const [mapReady, setMapReady] = useState(false);
   const [region, setRegion] = useState<Region | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[] | null>(null);
@@ -45,8 +47,8 @@ export default function MapScreen() {
       let active = true;
       const read = () =>
         listMemoriesWithCover(db, ownerId)
-          .then((rows) => {
-            if (active) setMemories(rows);
+          .then((list) => {
+            if (active) setRows(list);
           })
           .catch((error) => console.error('[harita]', error));
       read();
@@ -149,7 +151,7 @@ export default function MapScreen() {
             const { cluster_id, point_count, cover } = item.properties;
             return (
               <PhotoMarker
-                key={`cluster-${cluster_id}`}
+                key={`cluster-${cluster_id}-${cover}`}
                 id={`cluster-${cluster_id}`}
                 latitude={latitude}
                 longitude={longitude}
@@ -162,7 +164,7 @@ export default function MapScreen() {
           const { id, cover } = item.properties;
           return (
             <PhotoMarker
-              key={id}
+              key={`${id}-${cover}`} // kilit açılınca fotoğraflı pin baştan çizilsin
               id={id}
               latitude={latitude}
               longitude={longitude}

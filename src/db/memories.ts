@@ -289,6 +289,19 @@ export async function deleteMemory(db: SQLiteDatabase, id: string) {
   return photos.map((p) => p.local_uri);
 }
 
+/** Anıyı kilitler ya da kilidini kaldırır. */
+export async function setMemoryLocked(db: SQLiteDatabase, id: string, locked: boolean) {
+  await withDbLock(() =>
+    db.runAsync(
+      "UPDATE memories SET is_locked = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?",
+      locked ? 1 : 0,
+      new Date().toISOString(),
+      id,
+    ),
+  );
+  notifyLocalEdit();
+}
+
 /** Anının etiket ve kişilerini verilenlerle değiştirir. Bir transaction içinde çağrılmalı. */
 export async function replaceNames(
   db: SQLiteDatabase,

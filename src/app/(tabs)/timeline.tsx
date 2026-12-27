@@ -9,6 +9,7 @@ import { MemoryRow } from '@/components/MemoryRow';
 import { onMemoriesChanged } from '@/db/changes';
 import { listMemoriesWithCover, type MemoryListItem } from '@/db/memories';
 import { useOwnerId } from '@/services/auth';
+import { useMasked } from '@/services/memoryLock';
 import { useSyncState } from '@/sync';
 import { colors, fontSize, spacing } from '@/theme';
 
@@ -35,7 +36,8 @@ export default function TimelineScreen() {
   const db = useSQLiteContext();
   const ownerId = useOwnerId();
   const restoring = useSyncState().phase === 'downloading';
-  const [memories, setMemories] = useState<MemoryListItem[] | null>(null);
+  const [rows, setRows] = useState<MemoryListItem[] | null>(null);
+  const memories = useMasked(rows);
 
   // Sekmeye her gelindiğinde listeyi yeniden oku (yeni anı eklenmiş olabilir)
   useFocusEffect(
@@ -43,8 +45,8 @@ export default function TimelineScreen() {
       let active = true;
       const read = () =>
         listMemoriesWithCover(db, ownerId)
-          .then((rows) => {
-            if (active) setMemories(rows);
+          .then((list) => {
+            if (active) setRows(list);
           })
           .catch((error) => console.error('[zaman listesi]', error));
       read();

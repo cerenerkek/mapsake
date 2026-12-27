@@ -32,6 +32,8 @@ export type Memory = {
   updated_at: string;
   deleted_at: string | null; // dolu ise anı silinmiş sayılır (yumuşak silme)
   sync_status: SyncStatus;
+  is_locked: number; // 1 = kilitli (SQLite'ta doğru/yanlış 1/0 olarak durur)
+  album: string | null; // seyahat albümünün adı; NULL = albümde değil
   user_id: string | null; // anının sahibi olan hesap; NULL = henüz bir hesaba eklenmemiş
 };
 

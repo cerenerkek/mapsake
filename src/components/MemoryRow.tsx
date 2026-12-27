@@ -2,6 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { isLocked, type Masked } from '@/db/locked';
 import type { MemoryListItem } from '@/db/memories';
 import { EMOTIONS, type SyncStatus } from '@/db/types';
 import { photoFileUri } from '@/services/photos';
@@ -20,7 +21,13 @@ const SYNC_ICON: Record<SyncStatus, { name: 'time-outline' | 'cloud-done-outline
 };
 
 // Zaman listesindeki tek bir anı satırı: kapak fotoğrafı, başlık, tarih, fotoğraf sayısı, yükleme durumu.
-export function MemoryRow({ memory, onPress }: { memory: MemoryListItem; onPress?: () => void }) {
+export function MemoryRow({
+  memory,
+  onPress,
+}: {
+  memory: MemoryListItem & Masked;
+  onPress?: () => void;
+}) {
   const sync = SYNC_ICON[memory.sync_status];
   const emoji = memory.emotion ? EMOTIONS[memory.emotion]?.emoji : null;
 
@@ -38,7 +45,11 @@ export function MemoryRow({ memory, onPress }: { memory: MemoryListItem; onPress
         />
       ) : (
         <View style={[styles.cover, styles.coverEmpty]}>
-          <Ionicons name="image-outline" size={24} color={colors.textMuted} />
+          <Ionicons
+            name={memory.masked ? 'lock-closed' : 'image-outline'}
+            size={24}
+            color={memory.masked ? colors.primary : colors.textMuted}
+          />
         </View>
       )}
 
@@ -48,7 +59,8 @@ export function MemoryRow({ memory, onPress }: { memory: MemoryListItem; onPress
           {memory.title}
         </Text>
         <Text style={styles.meta} numberOfLines={1}>
-          {formatDate(memory.happened_at)} · {memory.photo_count} fotoğraf
+          {formatDate(memory.happened_at)}
+          {memory.masked ? '' : ` · ${memory.photo_count} fotoğraf`}
         </Text>
         {memory.place_name ? (
           <Text style={styles.meta} numberOfLines={1}>
@@ -57,6 +69,14 @@ export function MemoryRow({ memory, onPress }: { memory: MemoryListItem; onPress
         ) : null}
       </View>
 
+      {isLocked(memory) && !memory.masked && (
+        <Ionicons
+          name="lock-open-outline"
+          size={16}
+          color={colors.textMuted}
+          accessibilityLabel="Kilitli anı, şu an açık"
+        />
+      )}
       <Ionicons
         name={sync.name}
         size={18}

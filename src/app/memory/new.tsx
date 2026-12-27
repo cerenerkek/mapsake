@@ -17,18 +17,21 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { LockedView } from '@/components/LockedView';
 import { PhotoStrip } from '@/components/PhotoStrip';
 import { ChipInput } from '@/components/form/ChipInput';
 import { DateField } from '@/components/form/DateField';
 import { EmotionPicker } from '@/components/form/EmotionPicker';
 import { FormField } from '@/components/form/FormField';
 import { LocationField, locationHint, type LocationStatus } from '@/components/form/LocationField';
+import { isLocked } from '@/db/locked';
 import { createMemory, getMemory, listNames, updateMemory } from '@/db/memories';
 import { EMOTIONS, type Emotion } from '@/db/types';
 import { exifTakenAt } from '@/services/exif';
 import { useOwnerId } from '@/services/auth';
 import { findLocation, type FindLocationResult, type MemoryLocation } from '@/services/location';
 import { pickLocation } from '@/services/locationPicker';
+import { useUnlocked } from '@/services/memoryLock';
 import {
   deletePersistedPhoto,
   MAX_PHOTOS,
@@ -63,6 +66,8 @@ export default function NewMemoryScreen() {
   const isEdit = !!editId;
 
   // --- Fotoğraflar ---
+  const [locked, setLocked] = useState(false); // düzenlenen anı kilitli mi?
+  const unlocked = useUnlocked();
   const [photos, setPhotos] = useState<PickedPhoto[]>([]);
   const [cameraDenied, setCameraDenied] = useState(false);
   const [busy, setBusy] = useState(false); // seçici fotoğrafları hazırlarken
@@ -144,6 +149,7 @@ export default function NewMemoryScreen() {
           return;
         }
         const date = new Date(memory.happened_at);
+        setLocked(isLocked(memory));
         setTitle(memory.title);
         setNote(memory.note ?? '');
         setManualDate(date);
@@ -496,6 +502,7 @@ export default function NewMemoryScreen() {
           </Text>
         </View>
       )}
+      {locked && !unlocked && <LockedView onClose={() => router.back()} />}
     </SafeAreaView>
   );
 }

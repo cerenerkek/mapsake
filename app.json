@@ -66,6 +66,13 @@
             "photo"
           ]
         }
+      ],
+      "expo-sharing",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Mapsake, kilitlediğin anıları yalnızca senin açabilmen için Face ID kullanır."
+        }
       ]
     ],
     "experiments": {
