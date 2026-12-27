@@ -1,10 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
-import { Marker } from 'react-native-maps';
 
 import { photoFileUri } from '@/services/photos';
 import { colors } from '@/theme';
+
+import { Marker } from './maps';
 
 type Props = {
   id: string;

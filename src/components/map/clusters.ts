@@ -1,5 +1,6 @@
 import Supercluster, { type ClusterFeature, type PointFeature } from 'supercluster';
-import type { Region } from 'react-native-maps';
+
+import type { Region } from './maps';
 
 // Kümeleme: birbirine yakın pinleri tek bir balonda topla.
 // Supercluster, noktaları haritanın her yakınlaştırma seviyesi için önceden gruplar;

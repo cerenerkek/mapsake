@@ -2,8 +2,8 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { useEffect, useRef, type ComponentRef, type Ref } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
-import MapView from 'react-native-maps';
 
+import MapView from '@/components/map/maps';
 import type { MemoryDetail } from '@/db/memories';
 import { photoFileUri } from '@/services/photos';
 import { colors, fontSize, spacing } from '@/theme';
@@ -62,6 +62,9 @@ export function ShareCard(props: Props) {
           <View style={styles.pin} pointerEvents="none">
             <Ionicons name="location" size={PIN_SIZE} color={colors.primary} />
           </View>
+          {Platform.OS === 'android' && (
+            <Text style={styles.credit}>© OpenMapTiles © OpenStreetMap</Text>
+          )}
           {!mapImage && <ActivityIndicator style={styles.loading} color={colors.primary} />}
         </View>
       )}
@@ -142,6 +145,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingBottom: PIN_SIZE,
+  },
+  credit: {
+    position: 'absolute',
+    right: 4,
+    bottom: 2,
+    fontSize: 9,
+    color: colors.text,
+    backgroundColor: 'rgba(255,255,255,0.7)',
   },
   loading: { position: 'absolute', right: spacing.sm, top: spacing.sm },
   footer: {

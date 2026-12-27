@@ -12,9 +12,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import MapView, { Marker, type Region } from 'react-native-maps';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import MapView, { Marker, type Region } from '@/components/map/maps';
 import { deviceCoords, placeNameFor, type Coords } from '@/services/location';
 import { finishPick, pickerInitialLocation } from '@/services/locationPicker';
 import { colors, fontSize, radius, spacing } from '@/theme';

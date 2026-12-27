@@ -2,11 +2,11 @@ import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import MapView, { type Region } from 'react-native-maps';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { EmptyState } from '@/components/EmptyState';
 import { buildIndex, isCluster, queryFor } from '@/components/map/clusters';
+import MapView, { type Region } from '@/components/map/maps';
 import { MemoryPreview } from '@/components/map/MemoryPreview';
 import { PhotoMarker } from '@/components/map/PhotoMarker';
 import { onMemoriesChanged } from '@/db/changes';

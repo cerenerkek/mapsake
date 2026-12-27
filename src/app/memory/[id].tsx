@@ -14,11 +14,11 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import MapView, { Marker } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { formatDateTime } from '@/components/form/DateField';
 import { LockedView } from '@/components/LockedView';
+import MapView, { Marker } from '@/components/map/maps';
 import { isLocked } from '@/db/locked';
 import { deleteMemory, getMemory, setMemoryLocked, type MemoryDetail } from '@/db/memories';
 import { EMOTIONS } from '@/db/types';
