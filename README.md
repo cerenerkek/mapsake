@@ -61,7 +61,8 @@ Bu ayar olmadan uygulama yalnızca telefondaki verilerle çalışır, giriş ekr
 
 **Android**
 - Harita ücretsiz OpenFreeMap servisinden gelir. İlk açılışta internet ister, servis için kesintisiz çalışma garantisi yoktur.
-- APK bilgisayardaki sanal telefonda denenir; farklı marka telefonlarda kapsamlı test yapılmadı.
+- Konum izni verilmezse yer adı bulunmaz ve yer araması çalışmaz; konum yine haritaya dokunarak seçilebilir.
+- APK bilgisayardaki sanal telefonda (emülatör) denendi, farklı marka telefonlarda test edilmedi.
 
 **Genel**
 - Buluta yükleme yalnızca uygulama ekrandayken yapılır.
